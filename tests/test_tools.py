@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from runtime.engine import MAX_HISTORY_RESULT_CHARS
 from runtime.tools import MAX_TEXT_FILE_BYTES, ToolError, ToolRegistry
 
 
@@ -296,7 +297,30 @@ def test_failed_atomic_replace_preserves_existing_file_and_cleans_temp(
 def test_read_accepts_file_exactly_at_size_limit(tmp_path: Path):
     workspace = tmp_path / "workspace"
     workspace.mkdir()
-    expected = "a" * MAX_TEXT_FILE_BYTES
-    (workspace / "limit.txt").write_text(expected, encoding="utf-8")
+    (workspace / "limit.txt").write_text("a" * MAX_TEXT_FILE_BYTES, encoding="utf-8")
 
-    assert ToolRegistry(workspace).execute("read_text_file", {"path": "limit.txt"}) == expected
+    result = ToolRegistry(workspace).execute("read_text_file", {"path": "limit.txt"})
+    assert f"of {MAX_TEXT_FILE_BYTES}." in result
+
+
+def test_long_file_can_be_read_to_the_end_in_parts(tmp_path: Path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    expected = "".join(f"line {i}\n" for i in range(2500))
+    (workspace / "long.txt").write_text(expected, encoding="utf-8", newline="\n")
+    tools = ToolRegistry(workspace)
+
+    text, start = "", 0
+    while True:
+        part = tools.execute("read_text_file", {"path": "long.txt", "start": start})
+        assert len(part) <= MAX_HISTORY_RESULT_CHARS
+        body, marker, note = part.partition("\n[Characters ")
+        text += body
+        if not marker:
+            break
+        start = int(note.split("with start ")[1].split()[0])
+    assert text == expected
+
+    for bad_start in (-1, "7500", True, len(expected)):
+        with pytest.raises(ToolError, match="start"):
+            tools.execute("read_text_file", {"path": "long.txt", "start": bad_start})
