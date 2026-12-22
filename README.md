@@ -75,6 +75,7 @@ Pushing a `v*` tag runs the same build in GitHub Actions and publishes a release
 
 - `.env.example` is the template and holds no real credentials.
 - `.env` is your private configuration and Git ignores it. When you run from source, the **Provider settings** page creates and updates it.
+- An API key typed in **Provider settings** is used before one set as a Windows environment variable. Leave the field empty to use the Windows one.
 - Running from source keeps settings, task data and the default workspace in the project folder. The packaged app uses `%LOCALAPPDATA%\task-runner`.
 - `data/`, the workspace contents, environment folders and build output are not in Git.
 

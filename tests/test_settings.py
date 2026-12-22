@@ -24,7 +24,29 @@ def test_saving_provider_settings_preserves_other_provider_keys(tmp_path: Path, 
     assert values["GEMINI_MODEL"] == "gemini-test-model"
     assert values["GEMINI_API_KEY"] == "test-gemini-key"
     assert values["OPENAI_API_KEY"] == "keep-this"
-    assert os.environ["GEMINI_API_KEY"] == "test-gemini-key"
+    assert os.environ["GEMINI_MODEL"] == "gemini-test-model"
+
+
+def test_typed_api_key_wins_over_the_windows_one_which_is_never_saved(tmp_path: Path, monkeypatch):
+    import runtime.config as config_module
+
+    env_file = tmp_path / ".env"
+    monkeypatch.setattr(config_module, "app_data_root", lambda: tmp_path)
+    for name in ("AGENT_PROVIDER", "OPENAI_MODEL", "AGENT_WORKSPACE", "AGENT_DATABASE", "AGENT_MAX_STEPS"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "from-windows")
+
+    settings = load_provider_settings(env_file, "openai")
+    assert settings["api_key"] == ""
+    save_provider_settings(env_file, "openai", settings)
+    assert "from-windows" not in env_file.read_text(encoding="utf-8")
+    assert config_module.Config.from_environment().api_key == "from-windows"
+
+    save_provider_settings(env_file, "openai", {**settings, "api_key": "typed"})
+    assert config_module.Config.from_environment().api_key == "typed"
+
+    save_provider_settings(env_file, "openai", settings)
+    assert config_module.Config.from_environment().api_key == "from-windows"
 
 
 def test_loads_openai_compatible_settings(tmp_path: Path):

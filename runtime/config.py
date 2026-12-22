@@ -5,7 +5,7 @@ import os
 import sys
 from pathlib import Path
 
-from dotenv import load_dotenv
+from dotenv import dotenv_values
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -45,7 +45,15 @@ class Config:
     @classmethod
     def from_environment(cls) -> "Config":
         data_root = app_data_root()
-        load_dotenv(data_root / ".env")
+        stored = dotenv_values(data_root / ".env")
+        # API keys stay out of os.environ, so one removed from .env doesn't linger.
+        for name, value in stored.items():
+            if value is not None and not name.endswith("_API_KEY"):
+                os.environ.setdefault(name, value)
+
+        def read_api_key(name: str) -> str | None:
+            # A key typed in the app is used before one set in Windows.
+            return stored.get(name) or os.getenv(name)
 
         provider = os.getenv("AGENT_PROVIDER", "gemini").strip().lower()
         json_mode = (
@@ -56,7 +64,7 @@ class Config:
 
         if provider == "gemini":
             model = os.getenv("GEMINI_MODEL", DEFAULT_MODELS["gemini"]).strip()
-            api_key = os.getenv("GEMINI_API_KEY")
+            api_key = read_api_key("GEMINI_API_KEY")
             base_url = None
         elif provider == "ollama":
             model = os.getenv("OLLAMA_MODEL", DEFAULT_MODELS["ollama"]).strip()
@@ -64,15 +72,15 @@ class Config:
             base_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").strip()
         elif provider == "openai":
             model = os.getenv("OPENAI_MODEL", DEFAULT_MODELS["openai"]).strip()
-            api_key = os.getenv("OPENAI_API_KEY")
+            api_key = read_api_key("OPENAI_API_KEY")
             base_url = None
         elif provider == "anthropic":
             model = os.getenv("ANTHROPIC_MODEL", DEFAULT_MODELS["anthropic"]).strip()
-            api_key = os.getenv("ANTHROPIC_API_KEY")
+            api_key = read_api_key("ANTHROPIC_API_KEY")
             base_url = None
         elif provider == "openai_compatible":
             model = os.getenv("COMPAT_MODEL", DEFAULT_MODELS["openai_compatible"]).strip()
-            api_key = os.getenv("COMPAT_API_KEY") or None
+            api_key = read_api_key("COMPAT_API_KEY") or None
             base_url = os.getenv("COMPAT_BASE_URL", "http://localhost:1234/v1").strip()
         else:
             raise ValueError(
