@@ -12,6 +12,7 @@ from datetime import date, datetime, time, timezone
 from itertools import groupby
 from pathlib import Path
 from typing import Callable, Iterable
+from zipfile import ZipFile
 
 from filelock import FileLock, Timeout
 
@@ -446,24 +447,33 @@ def _xlsx_extract(path: Path) -> tuple[list[tuple[int, str]], list[str]]:
         workbook = load_workbook(path, read_only=True, data_only=True)
         try:
             for worksheet in workbook.worksheets:
-                if worksheet.max_row > MAX_WORKSHEET_ROWS or worksheet.max_column > MAX_WORKSHEET_COLUMNS:
-                    raise ValueError(
-                        f"Worksheet '{worksheet.title}' exceeds the extraction limit of "
-                        f"{MAX_WORKSHEET_ROWS} rows by {MAX_WORKSHEET_COLUMNS} columns."
-                    )
+                # The size saved in the file can be missing or count cells that
+                # only have formatting, so the limits apply to cells with values.
+                worksheet.reset_dimensions()
                 rows = []
-                for row in worksheet.iter_rows(values_only=True):
+                for number, row in enumerate(worksheet.iter_rows(values_only=True), start=1):
                     values = [_cell_text(value) for value in row]
+                    while values and not values[-1]:
+                        values.pop()
+                    if not values:
+                        continue
+                    if number > MAX_WORKSHEET_ROWS or len(values) > MAX_WORKSHEET_COLUMNS:
+                        raise ValueError(
+                            f"Worksheet '{worksheet.title}' exceeds the extraction limit of "
+                            f"{MAX_WORKSHEET_ROWS} rows by {MAX_WORKSHEET_COLUMNS} columns."
+                        )
                     rows.append(values)
                 table = _rows_to_markdown(rows)
                 if table:
                     parts.extend([f"## Worksheet: {worksheet.title}", table])
-                if getattr(worksheet, "_charts", []):
-                    warnings.append(
-                        f"Worksheet '{worksheet.title}' contains charts. Cell values were extracted, but chart graphics were not."
-                    )
         finally:
             workbook.close()
+        # openpyxl doesn't load charts in read-only mode, so look in the file itself.
+        with ZipFile(path) as archive:
+            if any(name.startswith("xl/charts/") for name in archive.namelist()):
+                warnings.append(
+                    "This workbook contains charts. Cell values were extracted, but chart graphics were not."
+                )
     except ValueError:
         raise
     except Exception as exc:

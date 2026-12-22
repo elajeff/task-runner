@@ -569,3 +569,47 @@ def test_xlsx_keeps_sheet_names_zero_values_and_cell_rows(tmp_path: Path):
     assert "| Item | Amount |" in text
     assert "| Unassigned | 0 |" in text
     assert any("Excel cell values" in warning for warning in extracted.warnings)
+
+
+def test_xlsx_counts_only_cells_with_values_and_warns_about_charts(tmp_path: Path):
+    from zipfile import ZipFile
+
+    from openpyxl import Workbook
+    from openpyxl.chart import BarChart, Reference
+    from openpyxl.styles import Font
+
+    source = tmp_path / "figures.xlsx"
+    workbook = Workbook()
+    worksheet = workbook.active
+    worksheet.append(["Item", "Amount"])
+    worksheet.append(["Paper", 4])
+    worksheet.cell(row=9000, column=200).font = Font(bold=True)
+    chart = BarChart()
+    chart.add_data(Reference(worksheet, min_col=2, min_row=1, max_row=2))
+    worksheet.add_chart(chart, "D4")
+    workbook.save(source)
+    # Some programs save a sheet without its size.
+    unsized = tmp_path / "unsized.xlsx"
+    with ZipFile(source) as original, ZipFile(unsized, "w") as copy:
+        for name in original.namelist():
+            data = original.read(name)
+            if name == "xl/worksheets/sheet1.xml":
+                data = re.sub(rb"<dimension[^>]*/>", b"", data)
+            copy.writestr(name, data)
+
+    for path in (source, unsized):
+        document = extract_document(path)
+        assert "| Item | Amount |\n| --- | --- |\n| Paper | 4 |" in document.text
+        assert any("contains charts" in warning for warning in document.warnings)
+
+
+def test_xlsx_with_values_past_the_row_limit_is_refused(tmp_path: Path):
+    from openpyxl import Workbook
+
+    source = tmp_path / "long.xlsx"
+    workbook = Workbook()
+    workbook.active.cell(row=5001, column=1, value="too far")
+    workbook.save(source)
+
+    with pytest.raises(ValueError, match="extraction limit"):
+        extract_document(source)
