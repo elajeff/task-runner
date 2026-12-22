@@ -1,13 +1,12 @@
 """Read provider and runtime settings from environment variables and .env."""
 
-from dataclasses import dataclass
 import os
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from dotenv import dotenv_values
-
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 PROVIDER_SETTINGS: dict[str, dict[str, Any]] = {

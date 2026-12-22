@@ -10,7 +10,6 @@ import pytest
 pytest.importorskip("PIL")
 from PIL import Image  # noqa: E402
 
-
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location(
     "task_runner_prepare_icon", PROJECT_ROOT / "packaging" / "prepare_icon.py"

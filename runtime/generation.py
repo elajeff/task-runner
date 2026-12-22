@@ -2,8 +2,7 @@
 from __future__ import annotations
 
 import json
-from typing import Callable
-
+from collections.abc import Callable
 
 MAX_SECTION_CHARS = 18_000
 

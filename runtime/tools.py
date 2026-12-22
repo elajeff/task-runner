@@ -5,13 +5,13 @@ from __future__ import annotations
 import hashlib
 import os
 import tempfile
+from collections.abc import Callable
 from pathlib import Path, PureWindowsPath
-from typing import Any, Callable
+from typing import Any
 
 from filelock import FileLock, Timeout
 
 from runtime.text_files import decode_text
-
 
 MAX_TEXT_FILE_BYTES = 100_000
 # Must stay below MAX_HISTORY_RESULT_CHARS in engine.py, or the end of each part is cut.

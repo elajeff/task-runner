@@ -5,15 +5,14 @@ import hashlib
 import json
 import os
 import re
-from datetime import datetime, timezone
+from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Callable
 
 from filelock import FileLock, Timeout
 
 from runtime.extraction import ExtractedDocument, extract_document
 from runtime.generation import _generate_section, _split_sections
-
 
 # Document jobs keep their checkpoint beside the outputs so they can be resumed after
 # a normal error or application restart without a second database subsystem.
@@ -49,7 +48,7 @@ def _write_json_atomically(path: Path, value: dict) -> None:
 
 
 def _save_document_state(job_dir: Path, state: dict) -> None:
-    state["updated_at"] = datetime.now(timezone.utc).isoformat()
+    state["updated_at"] = datetime.now(UTC).isoformat()
     _write_json_atomically(job_dir / DOCUMENT_STATE_FILENAME, state)
 
 
@@ -87,7 +86,7 @@ def create_document_job(source: Path, selected: list[str], use_ocr: bool, output
         job_dir = Path(f"{base}_{suffix}")
         suffix += 1
     job_dir.mkdir(parents=True, exist_ok=False)
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     state = {
         "version": DOCUMENT_STATE_VERSION,
         "source": str(source),
@@ -284,7 +283,7 @@ def _process_document_job_locked(
         state["stage"] = "completed"
         state["last_completed_step"] = f"Saved {len(outputs)} output file(s)."
         state["current_section"] = None
-        state["completed_at"] = datetime.now(timezone.utc).isoformat()
+        state["completed_at"] = datetime.now(UTC).isoformat()
         _save_document_state(job_dir, state)
         if progress:
             progress("Document outputs saved.")
