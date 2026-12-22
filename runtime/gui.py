@@ -756,7 +756,11 @@ class RuntimeWindow:
                 "For a compatible server such as LM Studio. Hosted services may charge for requests."
             ),
         }
-        self.provider_hint.configure(text=hints.get(provider, ""))
+        hint = hints.get(provider, "")
+        key_name = metadata["api_key_key"]
+        if key_name and os.environ.get(key_name) and not self.api_key_var.get():
+            hint = f"{hint} Leave the API key empty to use {key_name} from Windows.".strip()
+        self.provider_hint.configure(text=hint)
 
     def save_settings(self, quiet: bool = False) -> bool:
         provider = self._selected_provider()

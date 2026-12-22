@@ -76,11 +76,13 @@ def load_provider_settings(env_path: Path, provider: str) -> dict[str, str | boo
         stored = values.get(key)
         return str(current if current is not None else (stored if stored is not None else default))
 
+    key_name = metadata["api_key_key"]
     json_key = metadata["json_mode_key"]
     return {
         "provider": provider,
         "model": get(metadata["model_key"], metadata["model_default"]),
-        "api_key": get(metadata["api_key_key"]),
+        # Only the saved key, so a key set in Windows is never copied into .env.
+        "api_key": str(values.get(key_name) or "") if key_name else "",
         "base_url": get(metadata["base_url_key"], metadata["base_url_default"]),
         "json_mode": get(json_key, "true").strip().lower() not in {"false", "0", "no", "off"},
     }
@@ -114,7 +116,8 @@ def save_provider_settings(
 
     for key, value in values_to_save.items():
         set_key(str(env_path), key, value, quote_mode="always")
-        os.environ[key] = value
+        if key != metadata["api_key_key"]:
+            os.environ[key] = value
 
 
 def save_workspace_path(env_path: Path, workspace: Path, data_root: Path) -> None:
