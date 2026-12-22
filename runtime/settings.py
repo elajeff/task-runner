@@ -4,60 +4,10 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any
 
 from dotenv import dotenv_values, set_key
 
-from runtime.config import DEFAULT_MODELS
-
-
-PROVIDER_SETTINGS: dict[str, dict[str, Any]] = {
-    "gemini": {
-        "label": "Google Gemini",
-        "model_key": "GEMINI_MODEL",
-        "model_default": DEFAULT_MODELS["gemini"],
-        "api_key_key": "GEMINI_API_KEY",
-        "base_url_key": None,
-        "base_url_default": "",
-        "json_mode_key": None,
-    },
-    "openai": {
-        "label": "OpenAI",
-        "model_key": "OPENAI_MODEL",
-        "model_default": DEFAULT_MODELS["openai"],
-        "api_key_key": "OPENAI_API_KEY",
-        "base_url_key": None,
-        "base_url_default": "",
-        "json_mode_key": None,
-    },
-    "anthropic": {
-        "label": "Anthropic Claude",
-        "model_key": "ANTHROPIC_MODEL",
-        "model_default": DEFAULT_MODELS["anthropic"],
-        "api_key_key": "ANTHROPIC_API_KEY",
-        "base_url_key": None,
-        "base_url_default": "",
-        "json_mode_key": None,
-    },
-    "ollama": {
-        "label": "Ollama (local model)",
-        "model_key": "OLLAMA_MODEL",
-        "model_default": DEFAULT_MODELS["ollama"],
-        "api_key_key": None,
-        "base_url_key": "OLLAMA_BASE_URL",
-        "base_url_default": "http://localhost:11434",
-        "json_mode_key": None,
-    },
-    "openai_compatible": {
-        "label": "OpenAI-compatible API",
-        "model_key": "COMPAT_MODEL",
-        "model_default": DEFAULT_MODELS["openai_compatible"],
-        "api_key_key": "COMPAT_API_KEY",
-        "base_url_key": "COMPAT_BASE_URL",
-        "base_url_default": "http://localhost:1234/v1",
-        "json_mode_key": "COMPAT_JSON_MODE",
-    },
-}
+from runtime.config import PROVIDER_SETTINGS
 
 
 def load_provider_settings(env_path: Path, provider: str) -> dict[str, str | bool]:
