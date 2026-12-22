@@ -22,6 +22,15 @@ jobs:
           python-version: "3.13"
           cache: pip
 
+      - name: Check the tag matches the app version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $version = python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])"
+          if ("v$version" -ne $env:GITHUB_REF_NAME) {
+            throw "Tag $env:GITHUB_REF_NAME does not match version $version in pyproject.toml."
+          }
+
       - name: Install application, test, OCR, and build dependencies
         run: |
           python -m pip install --upgrade pip
