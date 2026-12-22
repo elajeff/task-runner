@@ -1,5 +1,6 @@
 from pathlib import Path
 import json
+import re
 
 import pytest
 
@@ -72,7 +73,7 @@ def test_document_job_saves_progress_and_skips_completed_sections_on_resume(tmp_
 
     saved_after_failure = load_document_job(job_dir)
     assert saved_after_failure["status"] == "failed"
-    assert "1" in saved_after_failure["completed_sections"]
+    assert len(saved_after_failure["completed_sections"]) == 1
     assert saved_after_failure["last_completed_step"].startswith("Generated selected AI outputs for section 1")
 
     resumed_prompts: list[str] = []
@@ -88,6 +89,42 @@ def test_document_job_saves_progress_and_skips_completed_sections_on_resume(tmp_
     assert all("Source section 1/" not in prompt for prompt in resumed_prompts)
     assert (job_dir / "02_AI_Results" / "summary.md").is_file()
     assert "Resumed summary" in (job_dir / "02_AI_Results" / "summary.md").read_text(encoding="utf-8")
+
+
+def test_resume_sends_every_paragraph_once_after_the_section_size_changes(tmp_path: Path, monkeypatch):
+    import runtime.documents as documents
+
+    source = tmp_path / "notes.txt"
+    source.write_text("\n\n".join(f"paragraph-{i}. " + "word " * 160 for i in range(40)), encoding="utf-8")
+    job_dir = documents.create_document_job(source, ["summary"], False, tmp_path / "outputs")
+    calls = 0
+
+    def echo_paragraphs(prompt: str) -> str:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("temporary provider failure")
+        return json.dumps({"summary": " ".join(re.findall(r"paragraph-\d+", prompt))})
+
+    with pytest.raises(RuntimeError, match="temporary provider failure"):
+        documents.process_document_job(job_dir, echo_paragraphs)
+    monkeypatch.setattr(documents, "MAX_SECTION_CHARS", 9_000)
+    documents.process_document_job(job_dir, echo_paragraphs)
+
+    summary = (job_dir / "02_AI_Results" / "summary.md").read_text(encoding="utf-8")
+    assert summary.split() == [f"paragraph-{i}" for i in range(40)]
+
+
+def test_large_tables_are_split_between_rows(tmp_path: Path):
+    from runtime.documents import _split_sections, MAX_SECTION_CHARS
+
+    source = tmp_path / "large.csv"
+    source.write_text("Name,Value\n" + "".join(f"row {i},{i}\n" for i in range(3000)), encoding="utf-8")
+    document = extract_document(source)
+    sections = _split_sections(document.pages, page_labels=False)
+    assert len(sections) > 1
+    assert all(len(section) <= MAX_SECTION_CHARS for section in sections)
+    assert [line for section in sections for line in section.splitlines()] == document.text.splitlines()
 
 
 def test_ocr_warning_is_separate_from_exact_verbatim_extraction(tmp_path: Path):

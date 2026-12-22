@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import json
 import os
@@ -460,8 +461,13 @@ def _split_sections(pages: list[tuple[int, str]], *, page_labels: bool = True) -
                 if piece:
                     pieces.append(piece)
                     piece = ""
-                for offset in range(0, len(paragraph), MAX_SECTION_CHARS - 100):
-                    pieces.append(paragraph[offset:offset + MAX_SECTION_CHARS - 100])
+                # Cut after a line break when there is one, so table rows stay whole.
+                while paragraph:
+                    end = MAX_SECTION_CHARS - 100
+                    if len(paragraph) > end:
+                        end = paragraph.rfind("\n", 0, end) + 1 or end
+                    pieces.append(paragraph[:end])
+                    paragraph = paragraph[end:]
             elif piece and len(piece) + len(paragraph) + 2 > MAX_SECTION_CHARS - 30:
                 pieces.append(piece)
                 piece = paragraph
@@ -725,7 +731,10 @@ def _process_document_job_locked(
         completed_sections = state.setdefault("completed_sections", {})
         collected: dict[str, list[str]] = {key: [] for key in ai_selected}
         for index, section in enumerate(sections, start=1):
-            cached = completed_sections.get(str(index))
+            # Keyed by the text, so a result is never reused for a section that was
+            # split differently when the job started.
+            section_key = hashlib.sha256(section.encode("utf-8")).hexdigest()
+            cached = completed_sections.get(section_key)
             if cached is not None:
                 if any(not isinstance(cached.get(key), str) for key in ai_selected):
                     raise ValueError(
@@ -742,7 +751,7 @@ def _process_document_job_locked(
                 result = _generate_section(
                     section, ai_selected, generate_json, index, len(sections)
                 )  # type: ignore[arg-type]
-                completed_sections[str(index)] = result
+                completed_sections[section_key] = result
                 state["last_completed_step"] = f"Generated selected AI outputs for section {index} of {len(sections)}."
                 state["current_section"] = None
                 _save_document_state(job_dir, state)
