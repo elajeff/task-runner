@@ -153,7 +153,8 @@ def _render_markdown(content: str) -> str:
 
     renderer = mistune.HTMLRenderer(escape=True)
     parser = mistune.Markdown(renderer=renderer, plugins=[table, strikethrough])
-    return parser(content)
+    # The extractors write <br> for line breaks, which the renderer escapes with all other HTML.
+    return re.sub(r"&lt;br\s*/?&gt;", "<br>", parser(content))
 
 
 def build_results_page(job_dir: Path) -> Path | None:

@@ -68,3 +68,12 @@ def test_results_preview_converts_entity_encoded_table_and_keeps_it_safe(tmp_pat
     assert "1 &amp; 2" in rendered
     assert "&lt;script&gt;alert('no')&lt;/script&gt;" in rendered
     assert "<script>" not in rendered
+
+
+def test_line_breaks_in_table_cells_are_shown_as_line_breaks():
+    from runtime.results_view import _render_markdown
+
+    html = _render_markdown("| a |\n| --- |\n| first<br>second |\n\n<script>x</script>")
+
+    assert "<td>first<br>second</td>" in html
+    assert "<script>" not in html
