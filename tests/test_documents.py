@@ -42,6 +42,26 @@ def test_long_text_is_split_into_bounded_ai_sections(tmp_path: Path):
     assert all("[Page 1]" not in section for section in sections)
 
 
+def test_pdf_with_a_table_and_shifted_page_coordinates_is_read(tmp_path: Path):
+    original = (Path(__file__).parent / "fixtures" / "structured_table.pdf").read_bytes()
+    # Same length, so the file's byte offsets stay valid.
+    shifted = original.replace(b"/MediaBox[0 0 595 842]", b"/MediaBox[9 9 595 842]")
+    assert shifted != original
+    source = tmp_path / "shifted.pdf"
+    source.write_bytes(shifted)
+
+    text = extract_document(source).text
+
+    assert "Quarterly revenue report" in text
+    assert "| Alpha | 1,200 | 2025 |" in text
+    assert "End of report." in text
+
+
+def test_password_protected_pdf_says_so():
+    with pytest.raises(ValueError, match="password-protected"):
+        extract_document(Path(__file__).parent / "fixtures" / "locked.pdf")
+
+
 def test_scanned_pdf_does_not_invoke_indra_when_ocr_is_disabled(tmp_path: Path, monkeypatch):
     import runtime.documents as documents
 

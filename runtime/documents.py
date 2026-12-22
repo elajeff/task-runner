@@ -104,6 +104,7 @@ def _pdfplumber_extract_pdf(path: Path) -> tuple[list[tuple[int, str]], list[str
     """Extract PDF text and place detected tables into Markdown at their page position."""
     try:
         import pdfplumber
+        from pdfminer.pdfdocument import PDFPasswordIncorrect
     except ImportError as exc:
         raise RuntimeError(
             "PDF layout support is missing. Activate your task runner Python environment and run: "
@@ -124,6 +125,11 @@ def _pdfplumber_extract_pdf(path: Path) -> tuple[list[tuple[int, str]], list[str
     except ValueError:
         raise
     except Exception as exc:
+        # pdfplumber wraps the pdfminer error, and neither has a message.
+        if any(isinstance(arg, PDFPasswordIncorrect) for arg in exc.args):
+            raise ValueError(
+                "This PDF is password-protected. Save a copy without the password and choose that file."
+            ) from exc
         raise ValueError(f"Could not read this PDF: {exc}") from exc
 
     warnings = []
@@ -469,18 +475,20 @@ def _page_text_with_tables(page: object, tables: list[object]) -> str:
             groups[-1].append(table)
             group_bottom = max(group_bottom, bottom)
 
+    # Some PDFs don't start their page coordinates at zero.
+    left, page_top, right, page_bottom = page.bbox
     parts: list[str] = []
-    cursor_y = 0.0
+    cursor_y = page_top
     for group in groups:
         top = min(float(table.bbox[1]) for table in group)
         bottom = max(float(table.bbox[3]) for table in group)
         if top > cursor_y:
-            before = page.crop((0, cursor_y, page.width, top)).filter(outside_table).extract_text()
+            before = page.crop((left, cursor_y, right, top)).filter(outside_table).extract_text()
             if before and before.strip():
                 parts.append(before.strip())
         # Text beside a table is kept instead of being lost merely because it shares
         # the same horizontal band. Table cells themselves are filtered out.
-        band = page.crop((0, top, page.width, bottom)).filter(outside_table).extract_text()
+        band = page.crop((left, top, right, bottom)).filter(outside_table).extract_text()
         if band and band.strip():
             parts.append(band.strip())
         for table in sorted(group, key=lambda item: float(item.bbox[0])):
@@ -489,8 +497,8 @@ def _page_text_with_tables(page: object, tables: list[object]) -> str:
                 parts.append(markdown)
         cursor_y = max(cursor_y, bottom)
 
-    if cursor_y < page.height:
-        after = page.crop((0, cursor_y, page.width, page.height)).filter(outside_table).extract_text()
+    if cursor_y < page_bottom:
+        after = page.crop((left, cursor_y, right, page_bottom)).filter(outside_table).extract_text()
         if after and after.strip():
             parts.append(after.strip())
     return "\n\n".join(parts).strip()
