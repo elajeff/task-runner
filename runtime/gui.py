@@ -125,117 +125,15 @@ class RuntimeWindow:
         pages.add(task_tab, text="Agent tasks")
         pages.add(settings_tab, text="Provider settings")
 
-        settings = ttk.LabelFrame(settings_tab, text="AI provider", padding=10)
-        settings.pack(fill="x", pady=(0, 10))
-        settings.columnconfigure(1, weight=1)
-        settings.columnconfigure(3, weight=1)
+        self._build_document_tab(document_tab)
+        self._build_agent_tab(task_tab)
+        self._build_provider_tab(settings_tab)
 
-        ttk.Label(settings, text="Provider").grid(row=0, column=0, sticky="w", padx=(0, 8), pady=4)
-        gui_providers = dict(PROVIDER_SETTINGS)
-        self.provider_label_to_key = {
-            ("Compatible API (advanced)" if key == "openai_compatible" else entry["label"]): key
-            for key, entry in gui_providers.items()
-        }
-        self.provider_key_to_label = {key: label for label, key in self.provider_label_to_key.items()}
-        self.provider_var = tk.StringVar(value=self.provider_key_to_label[self.selected_provider])
-        self.provider_combo = ttk.Combobox(
-            settings,
-            textvariable=self.provider_var,
-            values=list(self.provider_label_to_key.keys()),
-            state="readonly",
-            width=23,
-        )
-        self.provider_combo.grid(row=0, column=1, sticky="ew", padx=(0, 18), pady=4)
-        self.provider_combo.bind("<<ComboboxSelected>>", self._on_provider_changed)
+        self.status_var = tk.StringVar(value="Ready")
+        status_bar = ttk.Label(outer, textvariable=self.status_var, anchor="w", relief="sunken", padding=(7, 4))
+        status_bar.pack(fill="x", pady=(10, 0))
 
-        ttk.Label(settings, text="Model").grid(row=0, column=2, sticky="w", padx=(0, 8), pady=4)
-        self.model_var = tk.StringVar()
-        self.model_entry = ttk.Entry(settings, textvariable=self.model_var)
-        self.model_entry.grid(row=0, column=3, sticky="ew", pady=4)
-
-        self.api_key_label = ttk.Label(settings, text="API key")
-        self.api_key_label.grid(row=1, column=0, sticky="w", padx=(0, 8), pady=4)
-        self.api_key_var = tk.StringVar()
-        self.api_key_entry = ttk.Entry(settings, textvariable=self.api_key_var, show="•")
-        self.api_key_entry.grid(row=1, column=1, sticky="ew", padx=(0, 18), pady=4)
-
-        self.base_url_label = ttk.Label(settings, text="Server address")
-        self.base_url_label.grid(row=1, column=2, sticky="w", padx=(0, 8), pady=4)
-        self.base_url_var = tk.StringVar()
-        self.base_url_entry = ttk.Entry(settings, textvariable=self.base_url_var)
-        self.base_url_entry.grid(row=1, column=3, sticky="ew", pady=4)
-
-        # This setting is only relevant for some OpenAI-compatible endpoints.
-        self.json_mode_var = tk.BooleanVar(value=True)
-        self.json_mode_check = ttk.Checkbutton(
-            settings, text="Require JSON responses (advanced)", variable=self.json_mode_var
-        )
-        self.json_mode_check.grid(row=2, column=0, columnspan=4, sticky="w", pady=(4, 2))
-
-        self.provider_hint = ttk.Label(settings, text="", wraplength=780)
-        self.provider_hint.grid(row=3, column=0, columnspan=4, sticky="w", pady=(2, 6))
-
-        setting_buttons = ttk.Frame(settings)
-        setting_buttons.grid(row=4, column=0, columnspan=4, sticky="ew")
-        self.save_button = ttk.Button(setting_buttons, text="Save settings", command=self.save_settings)
-        self.save_button.pack(side="left")
-        ttk.Label(
-            setting_buttons,
-            text="Settings are saved in the local .env file. Do not commit it to Git.",
-        ).pack(side="left", padx=(12, 0))
-
-        task_frame = ttk.LabelFrame(task_tab, text="Custom file tasks", padding=10)
-        task_frame.pack(fill="x", pady=(0, 10))
-        ttk.Label(
-            task_frame,
-            text="Use the agent for custom work across files. For one document, use Document tools.",
-            wraplength=780,
-            justify="left",
-        ).pack(anchor="w", pady=(0, 6))
-        ttk.Label(task_frame, text="Current working folder:").pack(anchor="w")
-        ttk.Label(task_frame, textvariable=self.workspace_path_var, wraplength=780).pack(anchor="w", pady=(2, 6))
-        workspace_buttons = ttk.Frame(task_frame)
-        workspace_buttons.pack(fill="x", pady=(0, 8))
-        self.open_workspace_button = ttk.Button(
-            workspace_buttons, text="Open working folder", command=self.open_workspace
-        )
-        self.open_workspace_button.pack(side="left")
-        self.choose_workspace_button = ttk.Button(
-            workspace_buttons, text="Choose a different folder…", command=self.choose_workspace
-        )
-        self.choose_workspace_button.pack(side="left", padx=(8, 0))
-        self.default_workspace_button = ttk.Button(
-            workspace_buttons, text="Use task runner's default", command=self.use_default_workspace
-        )
-        self.default_workspace_button.pack(side="left", padx=(8, 0))
-        ttk.Label(
-            task_frame,
-            text="Choose the folder the agent can use. It reads and writes text files but cannot run programs. File text may be sent to your AI provider.",
-            wraplength=780,
-            justify="left",
-        ).pack(anchor="w", pady=(0, 8))
-        ttk.Label(
-            task_frame,
-            text="Describe the result you need. You can omit filenames; the agent can list files first.",
-            wraplength=780,
-            justify="left",
-        ).pack(anchor="w", pady=(0, 4))
-        self.task_text = tk.Text(task_frame, height=4, wrap="word")
-        self.task_text.pack(fill="x", pady=(5, 4))
-        ttk.Label(
-            task_frame,
-            text='Example: "Compare the files in meeting-notes/ and save action items to action-items.md. Do not overwrite existing files."',
-            wraplength=780,
-        ).pack(anchor="w", pady=(0, 8))
-        task_buttons = ttk.Frame(task_frame)
-        task_buttons.pack(fill="x")
-        self.run_button = ttk.Button(task_buttons, text="Run new task", command=self.run_task)
-        self.run_button.pack(side="left")
-        self.resume_button = ttk.Button(task_buttons, text="Resume selected task", command=self.resume_selected_task)
-        self.resume_button.pack(side="left", padx=(8, 0))
-        self.refresh_button = ttk.Button(task_buttons, text="Refresh tasks", command=self.refresh_tasks)
-        self.refresh_button.pack(side="left", padx=(8, 0))
-
+    def _build_document_tab(self, document_tab: ttk.Frame) -> None:
         document_frame = ttk.LabelFrame(document_tab, text="Document tools", padding=8)
         document_frame.pack(fill="x", pady=(0, 10))
 
@@ -354,6 +252,59 @@ class RuntimeWindow:
         )
         self.browse_results_button.pack(side="right", padx=(0, 8))
 
+    def _build_agent_tab(self, task_tab: ttk.Frame) -> None:
+        task_frame = ttk.LabelFrame(task_tab, text="Custom file tasks", padding=10)
+        task_frame.pack(fill="x", pady=(0, 10))
+        ttk.Label(
+            task_frame,
+            text="Use the agent for custom work across files. For one document, use Document tools.",
+            wraplength=780,
+            justify="left",
+        ).pack(anchor="w", pady=(0, 6))
+        ttk.Label(task_frame, text="Current working folder:").pack(anchor="w")
+        ttk.Label(task_frame, textvariable=self.workspace_path_var, wraplength=780).pack(anchor="w", pady=(2, 6))
+        workspace_buttons = ttk.Frame(task_frame)
+        workspace_buttons.pack(fill="x", pady=(0, 8))
+        self.open_workspace_button = ttk.Button(
+            workspace_buttons, text="Open working folder", command=self.open_workspace
+        )
+        self.open_workspace_button.pack(side="left")
+        self.choose_workspace_button = ttk.Button(
+            workspace_buttons, text="Choose a different folder…", command=self.choose_workspace
+        )
+        self.choose_workspace_button.pack(side="left", padx=(8, 0))
+        self.default_workspace_button = ttk.Button(
+            workspace_buttons, text="Use task runner's default", command=self.use_default_workspace
+        )
+        self.default_workspace_button.pack(side="left", padx=(8, 0))
+        ttk.Label(
+            task_frame,
+            text="Choose the folder the agent can use. It reads and writes text files but cannot run programs. File text may be sent to your AI provider.",
+            wraplength=780,
+            justify="left",
+        ).pack(anchor="w", pady=(0, 8))
+        ttk.Label(
+            task_frame,
+            text="Describe the result you need. You can omit filenames; the agent can list files first.",
+            wraplength=780,
+            justify="left",
+        ).pack(anchor="w", pady=(0, 4))
+        self.task_text = tk.Text(task_frame, height=4, wrap="word")
+        self.task_text.pack(fill="x", pady=(5, 4))
+        ttk.Label(
+            task_frame,
+            text='Example: "Compare the files in meeting-notes/ and save action items to action-items.md. Do not overwrite existing files."',
+            wraplength=780,
+        ).pack(anchor="w", pady=(0, 8))
+        task_buttons = ttk.Frame(task_frame)
+        task_buttons.pack(fill="x")
+        self.run_button = ttk.Button(task_buttons, text="Run new task", command=self.run_task)
+        self.run_button.pack(side="left")
+        self.resume_button = ttk.Button(task_buttons, text="Resume selected task", command=self.resume_selected_task)
+        self.resume_button.pack(side="left", padx=(8, 0))
+        self.refresh_button = ttk.Button(task_buttons, text="Refresh tasks", command=self.refresh_tasks)
+        self.refresh_button.pack(side="left", padx=(8, 0))
+
         task_area = ttk.Frame(task_tab)
         task_area.pack(fill="both", expand=True)
         task_area.columnconfigure(0, weight=1)
@@ -385,9 +336,65 @@ class RuntimeWindow:
         self.details = scrolledtext.ScrolledText(detail_frame, wrap="word", state="disabled", height=12)
         self.details.grid(row=0, column=0, sticky="nsew")
 
-        self.status_var = tk.StringVar(value="Ready")
-        status_bar = ttk.Label(outer, textvariable=self.status_var, anchor="w", relief="sunken", padding=(7, 4))
-        status_bar.pack(fill="x", pady=(10, 0))
+    def _build_provider_tab(self, settings_tab: ttk.Frame) -> None:
+        settings = ttk.LabelFrame(settings_tab, text="AI provider", padding=10)
+        settings.pack(fill="x", pady=(0, 10))
+        settings.columnconfigure(1, weight=1)
+        settings.columnconfigure(3, weight=1)
+
+        ttk.Label(settings, text="Provider").grid(row=0, column=0, sticky="w", padx=(0, 8), pady=4)
+        gui_providers = dict(PROVIDER_SETTINGS)
+        self.provider_label_to_key = {
+            ("Compatible API (advanced)" if key == "openai_compatible" else entry["label"]): key
+            for key, entry in gui_providers.items()
+        }
+        self.provider_key_to_label = {key: label for label, key in self.provider_label_to_key.items()}
+        self.provider_var = tk.StringVar(value=self.provider_key_to_label[self.selected_provider])
+        self.provider_combo = ttk.Combobox(
+            settings,
+            textvariable=self.provider_var,
+            values=list(self.provider_label_to_key.keys()),
+            state="readonly",
+            width=23,
+        )
+        self.provider_combo.grid(row=0, column=1, sticky="ew", padx=(0, 18), pady=4)
+        self.provider_combo.bind("<<ComboboxSelected>>", self._on_provider_changed)
+
+        ttk.Label(settings, text="Model").grid(row=0, column=2, sticky="w", padx=(0, 8), pady=4)
+        self.model_var = tk.StringVar()
+        self.model_entry = ttk.Entry(settings, textvariable=self.model_var)
+        self.model_entry.grid(row=0, column=3, sticky="ew", pady=4)
+
+        self.api_key_label = ttk.Label(settings, text="API key")
+        self.api_key_label.grid(row=1, column=0, sticky="w", padx=(0, 8), pady=4)
+        self.api_key_var = tk.StringVar()
+        self.api_key_entry = ttk.Entry(settings, textvariable=self.api_key_var, show="•")
+        self.api_key_entry.grid(row=1, column=1, sticky="ew", padx=(0, 18), pady=4)
+
+        self.base_url_label = ttk.Label(settings, text="Server address")
+        self.base_url_label.grid(row=1, column=2, sticky="w", padx=(0, 8), pady=4)
+        self.base_url_var = tk.StringVar()
+        self.base_url_entry = ttk.Entry(settings, textvariable=self.base_url_var)
+        self.base_url_entry.grid(row=1, column=3, sticky="ew", pady=4)
+
+        # This setting is only relevant for some OpenAI-compatible endpoints.
+        self.json_mode_var = tk.BooleanVar(value=True)
+        self.json_mode_check = ttk.Checkbutton(
+            settings, text="Require JSON responses (advanced)", variable=self.json_mode_var
+        )
+        self.json_mode_check.grid(row=2, column=0, columnspan=4, sticky="w", pady=(4, 2))
+
+        self.provider_hint = ttk.Label(settings, text="", wraplength=780)
+        self.provider_hint.grid(row=3, column=0, columnspan=4, sticky="w", pady=(2, 6))
+
+        setting_buttons = ttk.Frame(settings)
+        setting_buttons.grid(row=4, column=0, columnspan=4, sticky="ew")
+        self.save_button = ttk.Button(setting_buttons, text="Save settings", command=self.save_settings)
+        self.save_button.pack(side="left")
+        ttk.Label(
+            setting_buttons,
+            text="Settings are saved in the local .env file. Do not commit it to Git.",
+        ).pack(side="left", padx=(12, 0))
 
     def _on_document_path_changed(self, *_args: str) -> None:
         path = self.document_path_var.get().strip()
