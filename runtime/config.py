@@ -4,17 +4,58 @@ from dataclasses import dataclass
 import os
 import sys
 from pathlib import Path
+from typing import Any
 
 from dotenv import dotenv_values
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_MODELS = {
-    "gemini": "gemini-3.8-flash",
-    "openai": "gpt-5.6-sol",
-    "anthropic": "claude-sonnet-5",
-    "ollama": "qwen3:4b",
-    "openai_compatible": "",
+PROVIDER_SETTINGS: dict[str, dict[str, Any]] = {
+    "gemini": {
+        "label": "Google Gemini",
+        "model_key": "GEMINI_MODEL",
+        "model_default": "gemini-3.8-flash",
+        "api_key_key": "GEMINI_API_KEY",
+        "base_url_key": None,
+        "base_url_default": "",
+        "json_mode_key": None,
+    },
+    "openai": {
+        "label": "OpenAI",
+        "model_key": "OPENAI_MODEL",
+        "model_default": "gpt-5.6-sol",
+        "api_key_key": "OPENAI_API_KEY",
+        "base_url_key": None,
+        "base_url_default": "",
+        "json_mode_key": None,
+    },
+    "anthropic": {
+        "label": "Anthropic Claude",
+        "model_key": "ANTHROPIC_MODEL",
+        "model_default": "claude-sonnet-5",
+        "api_key_key": "ANTHROPIC_API_KEY",
+        "base_url_key": None,
+        "base_url_default": "",
+        "json_mode_key": None,
+    },
+    "ollama": {
+        "label": "Ollama (local model)",
+        "model_key": "OLLAMA_MODEL",
+        "model_default": "qwen3:4b",
+        "api_key_key": None,
+        "base_url_key": "OLLAMA_BASE_URL",
+        "base_url_default": "http://localhost:11434",
+        "json_mode_key": None,
+    },
+    "openai_compatible": {
+        "label": "OpenAI-compatible API",
+        "model_key": "COMPAT_MODEL",
+        "model_default": "",
+        "api_key_key": "COMPAT_API_KEY",
+        "base_url_key": "COMPAT_BASE_URL",
+        "base_url_default": "http://localhost:1234/v1",
+        "json_mode_key": "COMPAT_JSON_MODE",
+    },
 }
 
 
@@ -56,36 +97,18 @@ class Config:
             return stored.get(name) or os.getenv(name)
 
         provider = os.getenv("AGENT_PROVIDER", "gemini").strip().lower()
-        json_mode = (
-            _read_bool("COMPAT_JSON_MODE", default=True)
-            if provider == "openai_compatible"
-            else True
-        )
-
-        if provider == "gemini":
-            model = os.getenv("GEMINI_MODEL", DEFAULT_MODELS["gemini"]).strip()
-            api_key = read_api_key("GEMINI_API_KEY")
-            base_url = None
-        elif provider == "ollama":
-            model = os.getenv("OLLAMA_MODEL", DEFAULT_MODELS["ollama"]).strip()
-            api_key = None
-            base_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").strip()
-        elif provider == "openai":
-            model = os.getenv("OPENAI_MODEL", DEFAULT_MODELS["openai"]).strip()
-            api_key = read_api_key("OPENAI_API_KEY")
-            base_url = None
-        elif provider == "anthropic":
-            model = os.getenv("ANTHROPIC_MODEL", DEFAULT_MODELS["anthropic"]).strip()
-            api_key = read_api_key("ANTHROPIC_API_KEY")
-            base_url = None
-        elif provider == "openai_compatible":
-            model = os.getenv("COMPAT_MODEL", DEFAULT_MODELS["openai_compatible"]).strip()
-            api_key = read_api_key("COMPAT_API_KEY") or None
-            base_url = os.getenv("COMPAT_BASE_URL", "http://localhost:1234/v1").strip()
-        else:
+        settings = PROVIDER_SETTINGS.get(provider)
+        if settings is None:
             raise ValueError(
                 "AGENT_PROVIDER must be gemini, ollama, openai, anthropic, or openai_compatible."
             )
+        model = os.getenv(settings["model_key"], settings["model_default"]).strip()
+        key_name = settings["api_key_key"]
+        api_key = (read_api_key(key_name) or None) if key_name else None
+        url_name = settings["base_url_key"]
+        base_url = os.getenv(url_name, settings["base_url_default"]).strip() if url_name else None
+        json_name = settings["json_mode_key"]
+        json_mode = _read_bool(json_name, default=True) if json_name else True
 
         workspace = _project_path(os.getenv("AGENT_WORKSPACE", "workspace"), data_root)
         database = _project_path(os.getenv("AGENT_DATABASE", "data/runtime.db"), data_root)
