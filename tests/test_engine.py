@@ -9,7 +9,7 @@ from runtime.engine import (
     AgentRuntime,
 )
 from runtime.storage import TaskStore
-from runtime.tools import ToolRegistry, ToolError
+from runtime.tools import ToolRegistry
 
 
 class ScriptedProvider:
@@ -131,40 +131,48 @@ def test_interrupted_write_replay_is_idempotent_and_does_not_overwrite_again(tmp
         store.close()
 
 
-def test_unknown_tool_is_rejected_and_recorded_as_failed(tmp_path: Path):
-    store = TaskStore(tmp_path / "runtime.db")
-    try:
-        model = ScriptedProvider([
-            {"action": "tool", "tool": "run_shell", "arguments": {"command": "whoami"}}
-        ])
-        runtime = AgentRuntime(store, ToolRegistry(tmp_path / "workspace"), model)
+@pytest.mark.parametrize("tool, arguments, error", [
+    ("run_shell", {"command": "whoami"}, "Tool is not allowed: run_shell"),
+    ("read_text_file", {"path": "missing.txt"}, "File not found: missing.txt"),
+    ("write_text_file", {"path": "notes.txt", "content": "new"}, "User declined to overwrite 'notes.txt'"),
+])
+def test_model_sees_a_failed_tool_call_and_can_carry_on(
+    tmp_path: Path, tool: str, arguments: dict, error: str
+):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (workspace / "notes.txt").write_text("old", encoding="utf-8")
+    model = ScriptedProvider([
+        {"action": "tool", "tool": tool, "arguments": arguments},
+        {"action": "finish", "response": "Stopped there."},
+    ])
+    with TaskStore(tmp_path / "runtime.db") as store:
+        runtime = AgentRuntime(store, ToolRegistry(workspace, lambda _path: False), model)
         task_id = runtime.create_task("Do something")
-        with pytest.raises(ToolError, match="not allowed"):
-            runtime.run(task_id)
-        assert store.get_task(task_id)["status"] == "failed"
+        assert runtime.run(task_id)["status"] == "completed"
         assert store.get_steps(task_id)[0]["status"] == "failed"
-    finally:
-        store.close()
+    assert error in model.prompts[1]
+    assert (workspace / "notes.txt").read_text(encoding="utf-8") == "old"
 
 
-def test_failed_step_is_visible_when_task_is_resumed(tmp_path: Path):
-    store = TaskStore(tmp_path / "runtime.db")
-    try:
-        first_model = ScriptedProvider([
-            {"action": "tool", "tool": "run_shell", "arguments": {"command": "whoami"}}
-        ])
-        runtime = AgentRuntime(store, ToolRegistry(tmp_path / "workspace"), first_model)
-        task_id = runtime.create_task("Do something")
-        with pytest.raises(ToolError):
-            runtime.run(task_id)
+def test_model_can_correct_an_invalid_reply(tmp_path: Path):
+    model = ScriptedProvider([
+        {"action": "tool", "tool": "list_files"},
+        {"action": "finish", "response": "Done."},
+    ])
+    with TaskStore(tmp_path / "runtime.db") as store:
+        runtime = AgentRuntime(store, ToolRegistry(tmp_path / "workspace"), model)
+        assert runtime.run(runtime.create_task("List the files"))["status"] == "completed"
+    assert "Tool arguments must be a JSON object" in model.prompts[1]
 
-        retry_model = ScriptedProvider([{"action": "finish", "response": "Stopped the unsupported operation."}])
-        resumed = AgentRuntime(store, ToolRegistry(tmp_path / "workspace"), retry_model).run(task_id)
-        assert resumed["status"] == "completed"
-        assert "Tool is not allowed: run_shell" in retry_model.prompts[0]
-        assert '"status": "failed"' in retry_model.prompts[0]
-    finally:
-        store.close()
+
+def test_repeated_tool_errors_stop_at_the_step_limit(tmp_path: Path):
+    bad_call = {"action": "tool", "tool": "read_text_file", "arguments": {"path": "missing.txt"}}
+    model = ScriptedProvider([bad_call] * 5)
+    with TaskStore(tmp_path / "runtime.db") as store:
+        runtime = AgentRuntime(store, ToolRegistry(tmp_path / "workspace"), model, max_steps=3)
+        assert runtime.run(runtime.create_task("Read it"))["status"] == "paused"
+    assert model.calls == 3
 
 
 def test_paused_task_can_continue_on_a_later_run(tmp_path: Path):

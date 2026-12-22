@@ -35,6 +35,14 @@ _WINDOWS_RESERVED_NAMES = {
     *(f"com{index}" for index in range(1, 10)),
     *(f"lpt{index}" for index in range(1, 10)),
 }
+# Left out of list_files by extension. Opening files to check them would make
+# OneDrive download the ones that are only in the cloud.
+_NON_TEXT_SUFFIXES = {
+    ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".odt", ".ods", ".odp",
+    ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".ico", ".tif", ".tiff", ".heic",
+    ".mp3", ".wav", ".m4a", ".mp4", ".mov", ".avi", ".mkv",
+    ".zip", ".7z", ".rar", ".gz", ".tar", ".exe", ".dll", ".msi", ".db", ".sqlite",
+}
 _EXCLUDED_DIRECTORIES = {".git", ".venv", "venv", "__pycache__", "node_modules"}
 
 
@@ -167,6 +175,8 @@ class ToolRegistry:
                 path = current / filename
                 if self._is_link_or_junction(path) or self._blocked_component(filename) or not path.is_file():
                     continue
+                if path.suffix.lower() in _NON_TEXT_SUFFIXES:
+                    continue
                 paths.append(path.relative_to(self.workspace).as_posix())
                 if len(paths) >= MAX_LISTED_FILES:
                     return sorted(paths)
@@ -256,7 +266,8 @@ class ToolRegistry:
                 raise ToolError("Could not obtain approval to overwrite the existing file.") from exc
             if not approved:
                 raise ToolError(
-                    f"User declined to overwrite '{relative_path}'. Existing content was kept."
+                    f"User declined to overwrite '{relative_path}'. Existing content was kept. "
+                    "Use a new filename or finish without writing."
                 )
 
         try:
