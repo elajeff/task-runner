@@ -193,6 +193,17 @@ def test_ocr_warning_is_separate_from_exact_verbatim_extraction(tmp_path: Path):
     assert (job_dir / "03_Processing_Notes" / "processing_notes.md").is_file()
 
 
+def test_results_folder_keeps_a_non_latin_file_name(tmp_path: Path):
+    from runtime.documents import create_document_job
+
+    source = tmp_path / "Εργασία Ιστορίας.txt"
+    source.write_text("x", encoding="utf-8")
+
+    job_dir = create_document_job(source, ["verbatim"], False, tmp_path / "outputs")
+
+    assert job_dir.name.startswith("Εργασία_Ιστορίας_")
+
+
 def test_resumable_job_list_excludes_completed_jobs(tmp_path: Path):
     from runtime.documents import create_document_job, list_resumable_document_jobs, process_document_job
 
