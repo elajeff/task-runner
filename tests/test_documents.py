@@ -341,6 +341,14 @@ def test_borderless_pdf_table_detection_keeps_rows_and_values():
     assert any("tables were detected" in warning for warning in document.warnings)
 
 
+def test_pdf_paragraphs_are_not_read_as_a_table():
+    source = Path(__file__).parent / "fixtures" / "prose.pdf"
+    document = extract_document(source)
+    assert "|" not in document.text
+    assert "The library opened in the spring of 1931 after a long argument" in document.text
+    assert document.warnings == []
+
+
 def test_local_ocr_output_uses_markdown_extension_for_table_layout(tmp_path: Path):
     from runtime.documents import ExtractedDocument, create_document_job, process_document_job
 

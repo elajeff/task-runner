@@ -148,12 +148,25 @@ def _find_pdfplumber_tables(page: object) -> list[object]:
         tables = page.find_tables(
             table_settings={"vertical_strategy": "text", "horizontal_strategy": "text"}
         )
+        words = page.extract_words()
         return sorted(
-            (table for table in tables if _looks_like_table(table)),
+            (table for table in tables if _looks_like_table(table) and not _cuts_through_words(table, words)),
             key=lambda table: (table.bbox[1], table.bbox[0]),
         )
     except Exception:
         return []
+
+
+def _cuts_through_words(table: object, words: list[dict]) -> bool:
+    """True if a column edge guessed from text alignment runs through a word."""
+    _, top, _, bottom = table.bbox
+    edges = {x for cell in table.cells for x in (cell[0], cell[2])}
+    return any(
+        word["x0"] + 1 < x < word["x1"] - 1
+        for word in words
+        if top <= (word["top"] + word["bottom"]) / 2 <= bottom
+        for x in edges
+    )
 
 
 def _looks_like_table(table: object) -> bool:
