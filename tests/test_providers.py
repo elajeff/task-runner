@@ -1,9 +1,11 @@
 """Provider configuration and adapters are tested without network/API usage."""
 
+import io
 import json
 import sys
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
+from urllib.error import HTTPError
 
 import pytest
 
@@ -109,7 +111,7 @@ def test_openai_adapter_uses_json_mode(monkeypatch: pytest.MonkeyPatch):
     assert provider.generate_json("Return an action") == '{"action":"finish"}'
     assert captured["model"] == "test-model"
     assert captured["response_format"] == {"type": "json_object"}
-    assert captured["max_completion_tokens"] == 2048
+    assert captured["max_completion_tokens"] == provider_module.HOSTED_OUTPUT_TOKENS
 
 
 def test_anthropic_adapter_joins_text_blocks(monkeypatch: pytest.MonkeyPatch):
@@ -129,7 +131,7 @@ def test_anthropic_adapter_joins_text_blocks(monkeypatch: pytest.MonkeyPatch):
     provider = AnthropicProvider("secret-test-key", "test-model")
     assert provider.generate_json("Return an action") == '{"action":\n"finish"}'
     assert captured["model"] == "test-model"
-    assert captured["max_tokens"] == 2048
+    assert captured["max_tokens"] == provider_module.HOSTED_OUTPUT_TOKENS
     assert captured["system"]
 
 
@@ -150,7 +152,7 @@ def test_openai_compatible_supports_local_server_without_key(monkeypatch: pytest
     provider = OpenAICompatibleProvider(None, "http://localhost:1234/v1", "local-model", json_mode=False)
     assert provider.generate_json("Return an action") == '{"action":"finish"}'
     assert "response_format" not in captured
-    assert captured["max_tokens"] == 2048
+    assert captured["max_tokens"] == provider_module.LOCAL_OUTPUT_TOKENS
 
 
 def test_openai_compatible_requires_key_for_remote_server():
@@ -183,6 +185,49 @@ def test_ollama_adapter_sends_json_request(monkeypatch: pytest.MonkeyPatch):
     assert result == '{"action":"finish"}'
     assert captured["url"] == "http://localhost:11434/api/chat"
     assert captured["payload"]["format"] == "json"
+    assert captured["payload"]["options"]["num_ctx"] == provider_module.OLLAMA_CONTEXT_TOKENS
+
+
+def test_ollama_error_includes_the_server_message(monkeypatch: pytest.MonkeyPatch):
+    def refuse(request, timeout):
+        body = io.BytesIO(b'{"error":"request (15425 tokens) exceeds the available context size"}')
+        raise HTTPError(request.full_url, 400, "Bad Request", None, body)
+
+    monkeypatch.setattr(provider_module, "urlopen", refuse)
+    with pytest.raises(RuntimeError, match="HTTP 400.*exceeds the available context size"):
+        OllamaProvider("http://localhost:11434", "test-model").generate_json("Summarize")
+
+
+@pytest.mark.parametrize("name", ["Gemini", "Ollama", "OpenAI", "Anthropic", "OpenAI-compatible provider"])
+def test_cut_off_replies_are_reported_instead_of_returned(name: str, monkeypatch: pytest.MonkeyPatch):
+    partial = '{"summary": "The library'
+    chat_reply = SimpleNamespace(
+        choices=[SimpleNamespace(finish_reason="length", message=SimpleNamespace(content=partial))]
+    )
+    if name == "Ollama":
+        body = json.dumps({"message": {"content": partial}, "done_reason": "length"}).encode()
+        monkeypatch.setattr(provider_module, "urlopen", lambda request, timeout: io.BytesIO(body))
+        provider = OllamaProvider("http://localhost:11434", "test-model")
+    elif name == "Gemini":
+        provider = provider_module.GeminiProvider("secret-test-key", "test-model")
+        reply = SimpleNamespace(text=partial, candidates=[SimpleNamespace(finish_reason="MAX_TOKENS")])
+        provider._client = SimpleNamespace(models=SimpleNamespace(generate_content=lambda **kwargs: reply))
+    elif name == "Anthropic":
+        provider = AnthropicProvider("secret-test-key", "test-model")
+        reply = SimpleNamespace(
+            stop_reason="max_tokens", content=[SimpleNamespace(type="text", text=partial)]
+        )
+        provider._client = SimpleNamespace(messages=SimpleNamespace(create=lambda **kwargs: reply))
+    else:
+        if name == "OpenAI":
+            provider = OpenAIProvider("secret-test-key", "test-model")
+        else:
+            provider = OpenAICompatibleProvider(None, "http://localhost:1234/v1", "test-model")
+        completions = SimpleNamespace(create=lambda **kwargs: chat_reply)
+        provider._client = SimpleNamespace(chat=SimpleNamespace(completions=completions))
+
+    with pytest.raises(RuntimeError, match=f"{name} reply was cut off"):
+        provider.generate_json("Summarize")
 
 
 def test_unsupported_provider_has_actionable_message():
@@ -252,8 +297,8 @@ def test_gemini_adapter_sets_timeout_and_output_limit(monkeypatch: pytest.Monkey
     provider = provider_module.GeminiProvider("secret-test-key", "test-model")
     result = provider.generate_json("Return one JSON object")
     assert json.loads(result)["response"] == "ok"
-    assert captured["client"]["http_options"]["timeout"] == 60_000
-    assert captured["request"]["config"]["max_output_tokens"] == 2048
+    assert captured["client"]["http_options"]["timeout"] == provider_module.REQUEST_TIMEOUT_SECONDS * 1000
+    assert captured["request"]["config"]["max_output_tokens"] == provider_module.HOSTED_OUTPUT_TOKENS
 
 
 def test_provider_error_text_redacts_api_key():

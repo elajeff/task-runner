@@ -19,6 +19,16 @@ JSON_SYSTEM_PROMPT = (
 )
 
 
+# A local model can need several minutes for a full reply.
+REQUEST_TIMEOUT_SECONDS = 600
+# Hosted models count their thinking toward this. The Anthropic SDK refuses more
+# than 21,333 tokens without streaming.
+HOSTED_OUTPUT_TOKENS = 16_000
+LOCAL_OUTPUT_TOKENS = 8_192
+# Fits the longest document section in Greek (about 15,400 tokens) plus the reply.
+OLLAMA_CONTEXT_TOKENS = 24_576
+
+
 class ModelProvider(Protocol):
     """Interface required by the agent runtime's provider adapters."""
 
@@ -38,7 +48,7 @@ class GeminiProvider:
 
         self._client = genai.Client(
             api_key=api_key,
-            http_options=types.HttpOptions(timeout=60_000),
+            http_options=types.HttpOptions(timeout=REQUEST_TIMEOUT_SECONDS * 1000),
         )
         self._model = _require_setting(model, "GEMINI_MODEL")
         self._types = types
@@ -52,11 +62,14 @@ class GeminiProvider:
                 config=self._types.GenerateContentConfig(
                     response_mime_type="application/json",
                     temperature=0.2,
-                    max_output_tokens=2048,
+                    max_output_tokens=HOSTED_OUTPUT_TOKENS,
                 ),
             )
         except Exception as exc:
             raise RuntimeError(f"Gemini request failed: {_safe_error_text(exc, self._api_key)}") from exc
+        candidates = getattr(response, "candidates", None) or []
+        if candidates and candidates[0].finish_reason == "MAX_TOKENS":
+            raise _cut_off_error("Gemini")
         return _require_text(getattr(response, "text", None), "Gemini")
 
 
@@ -76,7 +89,7 @@ class OllamaProvider:
             ],
             "format": "json",
             "stream": False,
-            "options": {"num_predict": 2048},
+            "options": {"num_predict": LOCAL_OUTPUT_TOKENS, "num_ctx": OLLAMA_CONTEXT_TOKENS},
         }
         request = Request(
             f"{self._base_url}/api/chat",
@@ -85,10 +98,11 @@ class OllamaProvider:
             method="POST",
         )
         try:
-            with urlopen(request, timeout=120) as response:
+            with urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
                 data = json.loads(response.read().decode("utf-8"))
         except HTTPError as exc:
-            raise RuntimeError(f"Ollama returned HTTP {exc.code}.") from exc
+            detail = exc.read().decode("utf-8", errors="replace")[:500]
+            raise RuntimeError(f"Ollama returned HTTP {exc.code}: {detail}") from exc
         except (URLError, TimeoutError, OSError) as exc:
             raise RuntimeError(
                 "Could not reach Ollama. Check that it is running, the URL is correct, "
@@ -97,6 +111,8 @@ class OllamaProvider:
         except json.JSONDecodeError as exc:
             raise RuntimeError("Ollama returned invalid JSON from its HTTP API.") from exc
 
+        if data.get("done_reason") == "length":
+            raise _cut_off_error("Ollama")
         message = data.get("message", {})
         return _require_text(message.get("content"), "Ollama")
 
@@ -110,7 +126,7 @@ class OpenAIProvider:
         self._model = _require_setting(model, "OPENAI_MODEL")
         from openai import OpenAI
 
-        self._client = OpenAI(api_key=api_key, timeout=60.0)
+        self._client = OpenAI(api_key=api_key, timeout=REQUEST_TIMEOUT_SECONDS)
         self._api_key = api_key
 
     def generate_json(self, prompt: str) -> str:
@@ -122,7 +138,7 @@ class OpenAIProvider:
                     {"role": "user", "content": prompt},
                 ],
                 response_format={"type": "json_object"},
-                max_completion_tokens=2048,
+                max_completion_tokens=HOSTED_OUTPUT_TOKENS,
             )
         except Exception as exc:
             raise RuntimeError(f"OpenAI request failed: {_safe_error_text(exc, self._api_key)}") from exc
@@ -130,6 +146,8 @@ class OpenAIProvider:
             content = response.choices[0].message.content
         except (AttributeError, IndexError, TypeError) as exc:
             raise RuntimeError("OpenAI returned an unexpected response shape.") from exc
+        if getattr(response.choices[0], "finish_reason", None) == "length":
+            raise _cut_off_error("OpenAI")
         return _require_text(content, "OpenAI")
 
 
@@ -144,20 +162,22 @@ class AnthropicProvider:
         self._model = _require_setting(model, "ANTHROPIC_MODEL")
         from anthropic import Anthropic
 
-        self._client = Anthropic(api_key=api_key, timeout=60.0)
+        self._client = Anthropic(api_key=api_key, timeout=REQUEST_TIMEOUT_SECONDS)
         self._api_key = api_key
 
     def generate_json(self, prompt: str) -> str:
         try:
             response = self._client.messages.create(
                 model=self._model,
-                max_tokens=2048,
+                max_tokens=HOSTED_OUTPUT_TOKENS,
                 system=JSON_SYSTEM_PROMPT,
                 messages=[{"role": "user", "content": prompt}],
             )
         except Exception as exc:
             raise RuntimeError(f"Anthropic request failed: {_safe_error_text(exc, self._api_key)}") from exc
 
+        if getattr(response, "stop_reason", None) == "max_tokens":
+            raise _cut_off_error("Anthropic")
         text_blocks = [
             block.text
             for block in getattr(response, "content", [])
@@ -196,7 +216,7 @@ class OpenAICompatibleProvider:
         self._client = OpenAI(
             api_key=api_key or "local-provider-no-auth",
             base_url=self._base_url,
-            timeout=60.0,
+            timeout=REQUEST_TIMEOUT_SECONDS,
         )
         self._api_key = api_key or ""
         self._json_mode = json_mode
@@ -204,7 +224,7 @@ class OpenAICompatibleProvider:
     def generate_json(self, prompt: str) -> str:
         arguments: dict[str, Any] = {
             "model": self._model,
-            "max_tokens": 2048,
+            "max_tokens": LOCAL_OUTPUT_TOKENS,
             "messages": [
                 {"role": "system", "content": JSON_SYSTEM_PROMPT},
                 {"role": "user", "content": prompt},
@@ -225,6 +245,8 @@ class OpenAICompatibleProvider:
             raise RuntimeError(
                 "The OpenAI-compatible provider returned an unexpected response shape."
             ) from exc
+        if getattr(response.choices[0], "finish_reason", None) == "length":
+            raise _cut_off_error("OpenAI-compatible provider")
         return _require_text(content, "OpenAI-compatible provider")
 
 
@@ -256,6 +278,13 @@ def _safe_error_text(exc: Exception, api_key: str) -> str:
     if api_key and len(api_key) >= 6:
         message = message.replace(api_key, "[redacted]")
     return message[:1000]
+
+
+def _cut_off_error(provider_name: str) -> RuntimeError:
+    return RuntimeError(
+        f"The {provider_name} reply was cut off at the output limit. "
+        "Start again with fewer outputs or a smaller task."
+    )
 
 
 def _require_text(value: object, provider_name: str) -> str:
