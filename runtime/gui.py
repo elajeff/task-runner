@@ -958,10 +958,18 @@ class RuntimeWindow:
         self._set_details("\n".join(lines))
 
     def _set_details(self, text: str) -> None:
+        current = self.details.get("1.0", "end-1c")
+        if text == current:
+            return  # Rewriting would drop the scroll position and the selection.
+        # The first line is the task ID. The same task keeps its place as steps arrive.
+        same_task = text.split("\n", 1)[0] == current.split("\n", 1)[0]
+        top_line = self.details.index("@0,0")
         self.details.configure(state="normal")
         self.details.delete("1.0", "end")
         self.details.insert("1.0", text)
         self.details.configure(state="disabled")
+        if same_task:
+            self.details.yview(top_line)
 
     def _set_busy(self, busy: bool, message: str) -> None:
         self.busy = busy
