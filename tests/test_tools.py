@@ -240,6 +240,14 @@ def test_concurrent_writes_to_same_target_do_not_race(tmp_path: Path):
     assert target.read_text(encoding="utf-8") == "first replacement"
 
 
+def test_file_listing_leaves_out_documents_and_images(tmp_path: Path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    for name in ("notes.md", "data.csv", "report.PDF", "photo.jpg"):
+        (workspace / name).write_bytes(b"x")
+    assert ToolRegistry(workspace).execute("list_files", {}) == ["data.csv", "notes.md"]
+
+
 def test_file_listing_is_capped_at_one_hundred_files(tmp_path: Path):
     workspace = tmp_path / "workspace"
     workspace.mkdir()
