@@ -163,3 +163,23 @@ def test_apply_app_icon_silently_skips_missing_icon(tmp_path: Path, monkeypatch)
             raise AssertionError("no icon exists, so this should not be called")
 
     gui._apply_app_icon(FakeRoot())
+
+
+def test_refreshing_unchanged_task_details_keeps_the_selection():
+    import tkinter as tk
+
+    from runtime.gui import RuntimeWindow
+
+    root = tk.Tk()
+    root.withdraw()
+    try:
+        window = object.__new__(RuntimeWindow)
+        window.details = tk.Text(root)
+        window._set_details("Task ID: abc\nStatus: running")
+        window.details.tag_add("sel", "1.0", "1.end")
+
+        window._set_details("Task ID: abc\nStatus: running")
+
+        assert window.details.tag_ranges("sel")
+    finally:
+        root.destroy()
