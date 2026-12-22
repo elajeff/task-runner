@@ -27,6 +27,10 @@ HOSTED_OUTPUT_TOKENS = 16_000
 LOCAL_OUTPUT_TOKENS = 8_192
 # Fits the longest document section in Greek (about 15,400 tokens) plus the reply.
 OLLAMA_CONTEXT_TOKENS = 24_576
+# Agent prompts grow to 60,000 characters, about 50,000 tokens in Greek. The larger
+# context needs more memory, so only prompts longer than a document section get it.
+OLLAMA_LONG_PROMPT_CHARS = 20_000
+OLLAMA_LONG_CONTEXT_TOKENS = 65_536
 
 
 class ModelProvider(Protocol):
@@ -82,6 +86,9 @@ class OllamaProvider:
         self._model = _require_setting(model, "OLLAMA_MODEL")
 
     def generate_json(self, prompt: str, schema: dict[str, Any] | None = None) -> str:
+        context = OLLAMA_CONTEXT_TOKENS
+        if len(prompt) > OLLAMA_LONG_PROMPT_CHARS:
+            context = OLLAMA_LONG_CONTEXT_TOKENS
         payload = {
             "model": self._model,
             "messages": [
@@ -90,7 +97,7 @@ class OllamaProvider:
             ],
             "format": schema or "json",
             "stream": False,
-            "options": {"num_predict": LOCAL_OUTPUT_TOKENS, "num_ctx": OLLAMA_CONTEXT_TOKENS},
+            "options": {"num_predict": LOCAL_OUTPUT_TOKENS, "num_ctx": context},
         }
         request = Request(
             f"{self._base_url}/api/chat",
