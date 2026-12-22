@@ -129,15 +129,19 @@ class ToolRegistry:
             if self._is_link_or_junction(candidate):
                 raise ToolError("Symbolic links and directory junctions are not available to agent tools.")
         try:
-            resolved = candidate.resolve()
+            # abspath drops the trailing dots and spaces Windows ignores, also for
+            # new files; resolve expands 8.3 short names such as GIT~1.
+            resolved = Path(os.path.abspath(candidate)).resolve()
         except (OSError, RuntimeError) as exc:
             raise ToolError("The requested path could not be resolved safely.") from exc
         if resolved == self.workspace:
             raise ToolError("path must identify a file inside the workspace.")
         try:
-            resolved.relative_to(self.workspace)
+            real_parts = resolved.relative_to(self.workspace).parts
         except ValueError as exc:
             raise ToolError("The path must stay inside the workspace.") from exc
+        if any(self._blocked_component(part) for part in real_parts):
+            raise ToolError("Hidden or credential-like paths are not available to agent tools.")
         return resolved
 
     def _list_files(self, arguments: dict[str, Any]) -> list[str]:

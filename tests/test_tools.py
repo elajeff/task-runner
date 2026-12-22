@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import pytest
@@ -55,6 +56,34 @@ def test_hidden_and_credential_like_paths_are_blocked(tmp_path: Path):
             tools.execute("read_text_file", {"path": path})
         with pytest.raises(ToolError, match="Hidden or credential-like"):
             tools.execute("write_text_file", {"path": path, "content": "bad"})
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows file name rules")
+def test_other_windows_spellings_of_blocked_names_are_blocked(tmp_path: Path):
+    import ctypes
+
+    workspace = tmp_path / "workspace"
+    (workspace / ".git" / "hooks").mkdir(parents=True)
+    (workspace / "credentials.json").write_text("{}", encoding="utf-8")
+
+    def short_name(path: Path) -> str:
+        buffer = ctypes.create_unicode_buffer(260)
+        ctypes.windll.kernel32.GetShortPathNameW(str(path), buffer, 260)
+        return Path(buffer.value).name
+
+    tools = ToolRegistry(workspace)
+    # The .pem files don't exist yet, the others do.
+    for path in (
+        "credentials.json.",
+        "credentials.json ",
+        "new.pem.",
+        "new.pem ",
+        short_name(workspace / "credentials.json"),
+        f"{short_name(workspace / '.git')}/hooks/post-checkout",
+    ):
+        with pytest.raises(ToolError, match="Hidden or credential-like"):
+            tools.execute("write_text_file", {"path": path, "content": "bad"})
+    assert not list((workspace / ".git" / "hooks").iterdir())
 
 
 def test_symlinks_cannot_read_or_write_outside_workspace(tmp_path: Path):
