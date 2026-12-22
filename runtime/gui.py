@@ -18,10 +18,11 @@ from dotenv import dotenv_values
 from runtime.config import Config, app_data_root, env_file_path
 from runtime.engine import AgentRuntime
 from runtime.documents import (
-    DOCUMENT_OUTPUT_LABELS, DOCUMENT_STATE_FILENAME, SUPPORTED_DOCUMENT_EXTENSIONS, SUPPORTED_DOCUMENT_LABEL,
-    IMAGE_EXTENSIONS, create_document_job, list_resumable_document_jobs,
-    load_document_job, output_schema, process_document_job,
+    DOCUMENT_OUTPUT_LABELS, DOCUMENT_STATE_FILENAME, create_document_job, list_resumable_document_jobs,
+    load_document_job, process_document_job,
 )
+from runtime.extraction import IMAGE_EXTENSIONS, SUPPORTED_DOCUMENT_EXTENSIONS, SUPPORTED_DOCUMENT_LABEL
+from runtime.generation import output_schema
 from runtime.providers import create_provider
 from runtime.results_view import build_results_page
 from runtime.settings import (
