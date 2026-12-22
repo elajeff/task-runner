@@ -16,6 +16,28 @@ def test_oversized_document_is_rejected(tmp_path: Path, monkeypatch):
         extract_document(source)
 
 
+@pytest.mark.parametrize("code_page", ["cp1252", "cp1253"])
+def test_greek_windows_and_utf16_text_files_are_read(tmp_path: Path, monkeypatch, code_page: str):
+    import locale
+
+    monkeypatch.setattr(locale, "getencoding", lambda: code_page)
+    (tmp_path / "old.csv").write_bytes("Όνομα;Πόλη\r\nΝίκος;Άμφισσα".encode("cp1253"))
+    (tmp_path / "wide.txt").write_text("Καλημέρα\n\nκόσμε", encoding="utf-16")
+
+    assert "| Νίκος | Άμφισσα |" in extract_document(tmp_path / "old.csv").text
+    assert extract_document(tmp_path / "wide.txt").text == "Καλημέρα\n\nκόσμε"
+
+
+def test_western_windows_text_is_not_read_as_greek(tmp_path: Path, monkeypatch):
+    import locale
+
+    monkeypatch.setattr(locale, "getencoding", lambda: "cp1252")
+    source = tmp_path / "french.txt"
+    source.write_bytes("Le café près de l'église à côté".encode("cp1252"))
+
+    assert extract_document(source).text == "Le café près de l'église à côté"
+
+
 def test_missing_ocr_dependency_has_install_instructions(tmp_path: Path, monkeypatch):
     import builtins
     import runtime.documents as documents

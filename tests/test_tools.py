@@ -122,8 +122,18 @@ def test_invalid_utf8_is_rejected(tmp_path: Path):
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     (workspace / "binary.txt").write_bytes(b"\xff\xfe\xff")
-    with pytest.raises(ToolError, match="not valid UTF-8"):
+    with pytest.raises(ToolError, match="supported encoding"):
         ToolRegistry(workspace).execute("read_text_file", {"path": "binary.txt"})
+
+
+def test_agent_reads_greek_windows_and_utf16_files(tmp_path: Path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (workspace / "old.txt").write_bytes("Καλημέρα κόσμε".encode("cp1253"))
+    (workspace / "wide.txt").write_text("Καλημέρα κόσμε", encoding="utf-16")
+    tools = ToolRegistry(workspace)
+    for name in ("old.txt", "wide.txt"):
+        assert tools.execute("read_text_file", {"path": name}) == "Καλημέρα κόσμε"
 
 
 def test_file_listing_skips_hidden_dirs_and_symlinks(tmp_path: Path):

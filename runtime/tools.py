@@ -10,6 +10,8 @@ from typing import Any, Callable
 
 from filelock import FileLock, Timeout
 
+from runtime.text_files import decode_text
+
 
 MAX_TEXT_FILE_BYTES = 100_000
 # Must stay below MAX_HISTORY_RESULT_CHARS in engine.py, or the end of each part is cut.
@@ -67,7 +69,7 @@ class ToolRegistry:
                 self._list_files,
             ),
             "read_text_file": (
-                "Read a UTF-8 text file by workspace-relative path. Arguments: path (string) and optional start (character number, default 0). Long files come in parts; the last line of a part gives the start of the next one. Hidden or credential-like paths are not allowed.",
+                "Read a text file by workspace-relative path. Arguments: path (string) and optional start (character number, default 0). Long files come in parts; the last line of a part gives the start of the next one. Hidden or credential-like paths are not allowed.",
                 self._read_text_file,
             ),
             "write_text_file": (
@@ -192,6 +194,8 @@ class ToolRegistry:
         start = arguments.get("start", 0)
         if type(start) is not int or start < 0:
             raise ToolError("start must be a whole number, 0 or higher.")
+        if path.suffix.lower() in _NON_TEXT_SUFFIXES:
+            raise ToolError("This is not a text file, so it can't be read.")
         try:
             if not path.is_file():
                 raise ToolError(f"File not found: {arguments['path']}")
@@ -203,9 +207,9 @@ class ToolRegistry:
                 raise ToolError(
                     f"File is too large to read (limit: {MAX_TEXT_FILE_BYTES // 1000} KB)."
                 )
-            text = content.decode("utf-8")
-        except UnicodeDecodeError as exc:
-            raise ToolError("The file is not valid UTF-8 text.") from exc
+            text = decode_text(content)
+        except UnicodeError as exc:
+            raise ToolError("The file is not text in a supported encoding.") from exc
         except OSError as exc:
             raise ToolError(f"Could not read the requested file: {exc.strerror or 'I/O error'}.") from exc
         if start and start >= len(text):
