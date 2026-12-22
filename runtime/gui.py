@@ -20,7 +20,7 @@ from runtime.engine import AgentRuntime
 from runtime.documents import (
     DOCUMENT_OUTPUT_LABELS, DOCUMENT_STATE_FILENAME, SUPPORTED_DOCUMENT_EXTENSIONS, SUPPORTED_DOCUMENT_LABEL,
     IMAGE_EXTENSIONS, create_document_job, list_resumable_document_jobs,
-    load_document_job, process_document_job,
+    load_document_job, output_schema, process_document_job,
 )
 from runtime.providers import create_provider
 from runtime.results_view import build_results_page
@@ -675,9 +675,10 @@ class RuntimeWindow:
                 current = load_document_job(job_dir)
                 ai_selected = any(key != "verbatim" for key in current.get("selected", []))
                 provider = create_provider(Config.from_environment()) if ai_selected else None
+                schema = output_schema(current["selected"])
                 result_dir = process_document_job(
                     job_dir,
-                    (lambda prompt: provider.generate_json(prompt)) if provider is not None else None,
+                    (lambda prompt: provider.generate_json(prompt, schema)) if provider is not None else None,
                     progress=lambda message: self.events.put(("document_progress", message)),
                 )
                 self.events.put(("document_finished", str(result_dir)))

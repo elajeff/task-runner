@@ -12,6 +12,7 @@ import pytest
 import runtime.config as config_module
 import runtime.providers as provider_module
 from runtime.config import Config
+from runtime.documents import output_schema
 from runtime.providers import (
     AnthropicProvider,
     OpenAICompatibleProvider,
@@ -186,6 +187,41 @@ def test_ollama_adapter_sends_json_request(monkeypatch: pytest.MonkeyPatch):
     assert captured["url"] == "http://localhost:11434/api/chat"
     assert captured["payload"]["format"] == "json"
     assert captured["payload"]["options"]["num_ctx"] == provider_module.OLLAMA_CONTEXT_TOKENS
+
+
+def test_document_schema_reaches_each_provider(monkeypatch: pytest.MonkeyPatch):
+    schema = output_schema(["verbatim", "summary", "questions"])
+    assert schema["required"] == ["summary", "questions"]
+    sent = {}
+    chat_reply = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="{}"))])
+    completions = SimpleNamespace(create=lambda **kwargs: sent.update(kwargs) or chat_reply)
+    openai = OpenAIProvider("secret-test-key", "test-model")
+    openai._client = SimpleNamespace(chat=SimpleNamespace(completions=completions))
+    openai.generate_json("Summarize", schema)
+    assert sent["response_format"]["json_schema"]["schema"] == schema
+
+    anthropic = AnthropicProvider("secret-test-key", "test-model")
+    message = SimpleNamespace(content=[SimpleNamespace(type="text", text="{}")])
+    anthropic._client = SimpleNamespace(
+        messages=SimpleNamespace(create=lambda **kwargs: sent.update(kwargs) or message)
+    )
+    anthropic.generate_json("Summarize", schema)
+    assert sent["output_config"] == {"format": {"type": "json_schema", "schema": schema}}
+
+    gemini = provider_module.GeminiProvider("secret-test-key", "test-model")
+    gemini._client = SimpleNamespace(models=SimpleNamespace(
+        generate_content=lambda **kwargs: sent.update(kwargs) or SimpleNamespace(text="{}")
+    ))
+    gemini.generate_json("Summarize", schema)
+    assert sent["config"].response_json_schema == schema
+
+    def fake_urlopen(request, timeout):
+        sent.update(json.loads(request.data))
+        return io.BytesIO(b'{"message":{"content":"{}"}}')
+
+    monkeypatch.setattr(provider_module, "urlopen", fake_urlopen)
+    OllamaProvider("http://localhost:11434", "test-model").generate_json("Summarize", schema)
+    assert sent["format"] == schema
 
 
 def test_ollama_error_includes_the_server_message(monkeypatch: pytest.MonkeyPatch):
