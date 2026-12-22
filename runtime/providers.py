@@ -1,6 +1,6 @@
 """Small adapters for supported LLM APIs.
 
-Every adapter implements ``generate_json(prompt) -> str``. The runtime does
+Every adapter implements ``generate_json(prompt, schema=None) -> str``. The runtime does
 not depend on any provider-specific SDK types or response objects.
 """
 
@@ -32,8 +32,8 @@ OLLAMA_CONTEXT_TOKENS = 24_576
 class ModelProvider(Protocol):
     """Interface required by the agent runtime's provider adapters."""
 
-    def generate_json(self, prompt: str) -> str:
-        """Return the model's JSON response as text."""
+    def generate_json(self, prompt: str, schema: dict[str, Any] | None = None) -> str:
+        """Return the model's JSON response as text, following the JSON schema if given."""
 
 
 class GeminiProvider:
@@ -54,13 +54,14 @@ class GeminiProvider:
         self._types = types
         self._api_key = api_key
 
-    def generate_json(self, prompt: str) -> str:
+    def generate_json(self, prompt: str, schema: dict[str, Any] | None = None) -> str:
         try:
             response = self._client.models.generate_content(
                 model=self._model,
                 contents=f"{JSON_SYSTEM_PROMPT}\n\n{prompt}",
                 config=self._types.GenerateContentConfig(
                     response_mime_type="application/json",
+                    response_json_schema=schema,
                     temperature=0.2,
                     max_output_tokens=HOSTED_OUTPUT_TOKENS,
                 ),
@@ -80,14 +81,14 @@ class OllamaProvider:
         self._base_url = _validate_base_url(base_url, "OLLAMA_BASE_URL")
         self._model = _require_setting(model, "OLLAMA_MODEL")
 
-    def generate_json(self, prompt: str) -> str:
+    def generate_json(self, prompt: str, schema: dict[str, Any] | None = None) -> str:
         payload = {
             "model": self._model,
             "messages": [
                 {"role": "system", "content": JSON_SYSTEM_PROMPT},
                 {"role": "user", "content": prompt},
             ],
-            "format": "json",
+            "format": schema or "json",
             "stream": False,
             "options": {"num_predict": LOCAL_OUTPUT_TOKENS, "num_ctx": OLLAMA_CONTEXT_TOKENS},
         }
@@ -129,7 +130,13 @@ class OpenAIProvider:
         self._client = OpenAI(api_key=api_key, timeout=REQUEST_TIMEOUT_SECONDS)
         self._api_key = api_key
 
-    def generate_json(self, prompt: str) -> str:
+    def generate_json(self, prompt: str, schema: dict[str, Any] | None = None) -> str:
+        response_format: dict[str, Any] = {"type": "json_object"}
+        if schema:
+            response_format = {
+                "type": "json_schema",
+                "json_schema": {"name": "outputs", "strict": True, "schema": schema},
+            }
         try:
             response = self._client.chat.completions.create(
                 model=self._model,
@@ -137,7 +144,7 @@ class OpenAIProvider:
                     {"role": "system", "content": JSON_SYSTEM_PROMPT},
                     {"role": "user", "content": prompt},
                 ],
-                response_format={"type": "json_object"},
+                response_format=response_format,
                 max_completion_tokens=HOSTED_OUTPUT_TOKENS,
             )
         except Exception as exc:
@@ -165,13 +172,17 @@ class AnthropicProvider:
         self._client = Anthropic(api_key=api_key, timeout=REQUEST_TIMEOUT_SECONDS)
         self._api_key = api_key
 
-    def generate_json(self, prompt: str) -> str:
+    def generate_json(self, prompt: str, schema: dict[str, Any] | None = None) -> str:
+        arguments: dict[str, Any] = {}
+        if schema:
+            arguments["output_config"] = {"format": {"type": "json_schema", "schema": schema}}
         try:
             response = self._client.messages.create(
                 model=self._model,
                 max_tokens=HOSTED_OUTPUT_TOKENS,
                 system=JSON_SYSTEM_PROMPT,
                 messages=[{"role": "user", "content": prompt}],
+                **arguments,
             )
         except Exception as exc:
             raise RuntimeError(f"Anthropic request failed: {_safe_error_text(exc, self._api_key)}") from exc
@@ -221,7 +232,7 @@ class OpenAICompatibleProvider:
         self._api_key = api_key or ""
         self._json_mode = json_mode
 
-    def generate_json(self, prompt: str) -> str:
+    def generate_json(self, prompt: str, schema: dict[str, Any] | None = None) -> str:
         arguments: dict[str, Any] = {
             "model": self._model,
             "max_tokens": LOCAL_OUTPUT_TOKENS,
@@ -230,6 +241,7 @@ class OpenAICompatibleProvider:
                 {"role": "user", "content": prompt},
             ],
         }
+        # The schema isn't sent: some of these servers only accept json_object.
         if self._json_mode:
             arguments["response_format"] = {"type": "json_object"}
         try:
