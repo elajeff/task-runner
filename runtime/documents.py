@@ -14,6 +14,8 @@ from typing import Callable, Iterable
 
 from filelock import FileLock, Timeout
 
+from runtime.text_files import decode_text
+
 MAX_DOCUMENT_BYTES = 20 * 1024 * 1024
 MAX_DOCUMENT_PAGES = 200
 MAX_EXTRACTED_CHARS = 500_000
@@ -51,8 +53,7 @@ def extract_document(path: Path, *, use_ocr: bool = False) -> ExtractedDocument:
     suffix = path.suffix.lower()
     warnings: list[str] = []
     if suffix in {".txt", ".md"}:
-        text = path.read_text(encoding="utf-8-sig")
-        pages = [(1, text)]
+        pages = [(1, _read_text_document(path))]
         ocr_used = False
     elif suffix == ".pdf":
         if use_ocr:
@@ -98,6 +99,14 @@ def extract_document(path: Path, *, use_ocr: bool = False) -> ExtractedDocument:
     if not any(text.strip() for _, text in pages):
         raise ValueError("No text was extracted. For a scan, turn on OCR and try again.")
     return ExtractedDocument(path, pages, ocr_used, warnings)
+
+
+def _read_text_document(path: Path) -> str:
+    try:
+        text = decode_text(path.read_bytes())
+    except UnicodeError as exc:
+        raise ValueError("This file's text encoding isn't supported. Save it as UTF-8 and try again.") from exc
+    return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def _pdfplumber_extract_pdf(path: Path) -> tuple[list[tuple[int, str]], list[str]]:
@@ -359,10 +368,7 @@ def _docx_extract(path: Path) -> tuple[list[tuple[int, str]], list[str]]:
 
 def _delimited_text_to_markdown(path: Path) -> str:
     """Convert CSV/TSV rows into a Markdown table while retaining every cell."""
-    try:
-        text = path.read_text(encoding="utf-8-sig")
-    except UnicodeDecodeError as exc:
-        raise ValueError("CSV/TSV files must use UTF-8 text encoding.") from exc
+    text = _read_text_document(path)
     if not text.strip():
         raise ValueError("The selected CSV/TSV file is empty.")
     if path.suffix.lower() == ".tsv":
