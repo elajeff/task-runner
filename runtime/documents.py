@@ -9,6 +9,7 @@ import os
 import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timezone
+from itertools import groupby
 from pathlib import Path
 from typing import Callable, Iterable
 
@@ -229,18 +230,43 @@ def _table_as_markdown(table: object) -> str:
     return _rows_to_markdown(table.extract())
 
 
+def _word_list_marker(paragraph: object) -> str:
+    """Return the Markdown marker for a paragraph listed with Word's toolbar buttons."""
+    properties = paragraph._p.pPr
+    numbering = None if properties is None else properties.numPr
+    if numbering is None or numbering.numId is None or numbering.numId.val == 0:
+        return ""
+    level = 0 if numbering.ilvl is None else numbering.ilvl.val
+    try:
+        definitions = paragraph.part.package.main_document_part.numbering_part.element
+        abstract_id = definitions.num_having_numId(numbering.numId.val).abstractNumId.val
+    except (KeyError, NotImplementedError):
+        return ""
+    formats = definitions.xpath(
+        f'./w:abstractNum[@w:abstractNumId="{abstract_id}"]/w:lvl[@w:ilvl="{level}"]/w:numFmt/@w:val'
+    )
+    if not formats or formats[0] == "none":
+        return ""
+    return "- " if formats[0] == "bullet" else "1. "
+
+
 def _format_docx_paragraph(paragraph: object) -> str:
     """Retain common inline emphasis and paragraph/list styles from Word."""
     chunks = []
-    for run in paragraph.runs:
-        text = run.text.replace("\n", "<br>")
-        if not text:
+    # Word often splits one bold phrase into several runs, so join them first.
+    runs = (run for run in paragraph.runs if run.text)
+    for (bold, italic), group in groupby(runs, key=lambda run: (bool(run.bold), bool(run.italic))):
+        text = "".join(run.text for run in group).replace("\n", "<br>")
+        marked = text.strip()
+        if not marked:
+            chunks.append(text)
             continue
-        if run.bold:
-            text = f"**{text}**"
-        if run.italic:
-            text = f"*{text}*"
-        chunks.append(text)
+        if bold:
+            marked = f"**{marked}**"
+        if italic:
+            marked = f"*{marked}*"
+        # Markdown ignores markers that sit next to a space, so spaces stay outside.
+        chunks.append(text[: len(text) - len(text.lstrip())] + marked + text[len(text.rstrip()):])
     text = "".join(chunks).strip() or paragraph.text.strip()
     if not text:
         return ""
@@ -254,7 +280,7 @@ def _format_docx_paragraph(paragraph: object) -> str:
         return f"- {text}"
     if "list number" in style:
         return f"1. {text}"
-    return text
+    return _word_list_marker(paragraph) + text
 
 
 # python-docx only reads runs, paragraphs and cells that are direct children, so

@@ -499,6 +499,26 @@ def test_docx_keeps_nested_tables_and_repeated_headers_once(tmp_path: Path):
     assert text.endswith("Internal")
 
 
+def test_docx_keeps_toolbar_lists_and_joins_split_bold(tmp_path: Path):
+    from docx import Document
+
+    source = tmp_path / "lists.docx"
+    document = Document()
+    # The default template's numId 1 is a bullet list and numId 5 a numbered one.
+    for text, num_id in (("Buy paper", 1), ("Open the file", 5)):
+        paragraph = document.add_paragraph(text, style="List Paragraph")
+        numbering = paragraph._p.get_or_add_pPr().get_or_add_numPr()
+        numbering.get_or_add_ilvl().val = 0
+        numbering.get_or_add_numId().val = num_id
+    paragraph = document.add_paragraph()
+    for part in ("Rev", "enue "):
+        paragraph.add_run(part).bold = True
+    paragraph.add_run("grew")
+    document.save(source)
+
+    assert extract_document(source).text.split("\n\n") == ["- Buy paper", "1. Open the file", "**Revenue** grew"]
+
+
 def test_csv_keeps_zero_and_quoted_multiline_cells(tmp_path: Path):
     source = tmp_path / "values.csv"
     source.write_text('Name,Amount,Notes\r\nItem,0,"line one\nline two"\r\n', encoding="utf-8")
