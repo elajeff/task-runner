@@ -24,9 +24,3 @@ Signatures to verify the signer of a particular executable.
 
 For source, setup, current release status, privacy policy, and code-signing policy,
 see the project's GitHub repository README and CODE_SIGNING_POLICY.md.
-
-
-If the build fails, the window remains open and the full output is saved in
-`build-windows.log` in the project root. Include that log when reporting an issue.
-The builder expects `pyproject.toml`, `runtime/`, and `packaging/` to be in this
-project root; it does not require or depend on the name of the parent folder.
