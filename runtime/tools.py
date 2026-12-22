@@ -12,6 +12,8 @@ from filelock import FileLock, Timeout
 
 
 MAX_TEXT_FILE_BYTES = 100_000
+# Must stay below MAX_HISTORY_RESULT_CHARS in engine.py, or the end of each part is cut.
+READ_PART_CHARS = 7_500
 MAX_LISTED_FILES = 100
 MAX_WORKSPACE_ENTRIES_SCANNED = 5_000
 
@@ -65,7 +67,7 @@ class ToolRegistry:
                 self._list_files,
             ),
             "read_text_file": (
-                "Read a UTF-8 text file by workspace-relative path. Arguments: path (string). Hidden or credential-like paths are not allowed.",
+                "Read a UTF-8 text file by workspace-relative path. Arguments: path (string) and optional start (character number, default 0). Long files come in parts; the last line of a part gives the start of the next one. Hidden or credential-like paths are not allowed.",
                 self._read_text_file,
             ),
             "write_text_file": (
@@ -85,11 +87,13 @@ class ToolRegistry:
         _, function = self._tools[name]
         return function(arguments)
 
-    def _check_arguments(self, arguments: dict[str, Any], required: set[str]) -> None:
+    def _check_arguments(
+        self, arguments: dict[str, Any], required: set[str], optional: frozenset[str] = frozenset()
+    ) -> None:
         if any(not isinstance(key, str) for key in arguments):
             raise ToolError("Tool argument names must be strings.")
         missing = required - arguments.keys()
-        extra = arguments.keys() - required
+        extra = arguments.keys() - required - optional
         if missing:
             raise ToolError(f"Missing argument(s): {', '.join(sorted(missing))}")
         if extra:
@@ -183,8 +187,11 @@ class ToolRegistry:
         return sorted(paths)
 
     def _read_text_file(self, arguments: dict[str, Any]) -> str:
-        self._check_arguments(arguments, {"path"})
+        self._check_arguments(arguments, {"path"}, frozenset({"start"}))
         path = self._resolve_path(arguments["path"])
+        start = arguments.get("start", 0)
+        if type(start) is not int or start < 0:
+            raise ToolError("start must be a whole number, 0 or higher.")
         try:
             if not path.is_file():
                 raise ToolError(f"File not found: {arguments['path']}")
@@ -196,11 +203,20 @@ class ToolRegistry:
                 raise ToolError(
                     f"File is too large to read (limit: {MAX_TEXT_FILE_BYTES // 1000} KB)."
                 )
-            return content.decode("utf-8")
+            text = content.decode("utf-8")
         except UnicodeDecodeError as exc:
             raise ToolError("The file is not valid UTF-8 text.") from exc
         except OSError as exc:
             raise ToolError(f"Could not read the requested file: {exc.strerror or 'I/O error'}.") from exc
+        if start and start >= len(text):
+            raise ToolError(f"start is past the end of the file ({len(text)} characters).")
+        end = start + READ_PART_CHARS
+        if end >= len(text):
+            return text[start:]
+        return (
+            f"{text[start:end]}\n[Characters {start} to {end} of {len(text)}. "
+            f"Read this file again with start {end} for the next part.]"
+        )
 
     def _write_text_file(self, arguments: dict[str, Any]) -> dict[str, Any]:
         self._check_arguments(arguments, {"path", "content"})
