@@ -238,14 +238,93 @@ def _format_docx_paragraph(paragraph: object) -> str:
     return text
 
 
+# python-docx only reads runs, paragraphs and cells that are direct children, so
+# anything inside one of these wrappers would be skipped.
+_WORD_WRAPPERS = (
+    "w:hyperlink", "w:ins", "w:moveTo", "w:sdt", "w:sdtContent", "w:customXml",
+    "w:smartTag", "w:fldSimple", "w:dir", "w:bdo",
+)
+# Text Word doesn't show, and the fallback copy it saves of each text box.
+_WORD_HIDDEN = ("w:del", "w:moveFrom", "w:sdtPr", "w:sdtEndPr", "mc:Fallback")
+_WORD_NAMESPACES = {
+    "w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+    "mc": "http://schemas.openxmlformats.org/markup-compatibility/2006",
+}
+
+
+def _word_tag(name: str) -> str:
+    prefix, local_name = name.split(":")
+    return f"{{{_WORD_NAMESPACES[prefix]}}}{local_name}"
+
+
+def _flatten_word_xml(root: object) -> None:
+    """Unwrap links, form fields and tracked insertions, and move text boxes after their paragraph."""
+    for element in list(root.iter(*map(_word_tag, _WORD_HIDDEN))):
+        element.getparent().remove(element)
+    for element in list(root.iter(*map(_word_tag, _WORD_WRAPPERS))):
+        for child in list(element):
+            element.addprevious(child)
+        element.getparent().remove(element)
+    for box in list(root.iter(_word_tag("w:txbxContent"))):
+        paragraph = next(box.iterancestors(_word_tag("w:p")))
+        for child in reversed(list(box)):
+            paragraph.addnext(child)
+
+
+def _word_cell_text(cell: object) -> str:
+    """Return a cell's text, with each row of a table inside it on its own line."""
+    from docx.table import Table
+
+    lines: list[str] = []
+    for block in cell.iter_inner_content():
+        if isinstance(block, Table):
+            lines.extend(" | ".join(_word_cell_text(inner) for inner in row.cells) for row in block.rows)
+        else:
+            lines.append(block.text)
+    return "\n".join(lines).strip()
+
+
+def _word_blocks_to_markdown(container: object) -> tuple[list[str], bool]:
+    """Convert the paragraphs and tables of a body, header or footer, and report merged cells."""
+    from docx.table import Table
+
+    parts: list[str] = []
+    merged_cells_found = False
+    for block in container.iter_inner_content():
+        if isinstance(block, Table):
+            text = _rows_to_markdown([_word_cell_text(cell) for cell in row.cells] for row in block.rows)
+            if any(len({cell._tc for cell in row.cells}) < len(row.cells) for row in block.rows):
+                merged_cells_found = True
+        else:
+            text = _format_docx_paragraph(block)
+        if text:
+            parts.append(text)
+    return parts, merged_cells_found
+
+
+def _word_headers_and_footers(document: object) -> tuple[list[str], list[str]]:
+    """Return each different header and footer once, however many pages repeat it."""
+    headers: list[str] = []
+    footers: list[str] = []
+    for section in document.sections:
+        for found, kinds in (
+            (headers, (section.first_page_header, section.header, section.even_page_header)),
+            (footers, (section.first_page_footer, section.footer, section.even_page_footer)),
+        ):
+            for item in kinds:
+                if item.is_linked_to_previous:
+                    continue
+                _flatten_word_xml(item._element)
+                text = "\n\n".join(_word_blocks_to_markdown(item)[0])
+                if text and text not in found:
+                    found.append(text)
+    return headers, footers
+
+
 def _docx_extract(path: Path) -> tuple[list[tuple[int, str]], list[str]]:
-    """Extract Word paragraphs and tables in document order."""
+    """Extract Word text and tables in document order, with headers first and footers last."""
     try:
         from docx import Document
-        from docx.oxml.table import CT_Tbl
-        from docx.oxml.text.paragraph import CT_P
-        from docx.table import Table
-        from docx.text.paragraph import Paragraph
     except ImportError as exc:
         raise RuntimeError(
             "Word document support is missing. Install task runner's document dependencies: "
@@ -254,22 +333,11 @@ def _docx_extract(path: Path) -> tuple[list[tuple[int, str]], list[str]]:
 
     try:
         document = Document(str(path))
-        parts: list[str] = []
         warnings: list[str] = []
-        merged_cells_found = False
-        for block in document.element.body.iterchildren():
-            if isinstance(block, CT_P):
-                text = _format_docx_paragraph(Paragraph(block, document))
-                if text:
-                    parts.append(text)
-            elif isinstance(block, CT_Tbl):
-                table = Table(block, document)
-                rows = [[cell.text for cell in row.cells] for row in table.rows]
-                markdown = _rows_to_markdown(rows)
-                if markdown:
-                    parts.append(markdown)
-                if any(len({cell._tc for cell in row.cells}) < len(row.cells) for row in table.rows):
-                    merged_cells_found = True
+        _flatten_word_xml(document.element.body)
+        body, merged_cells_found = _word_blocks_to_markdown(document)
+        headers, footers = _word_headers_and_footers(document)
+        parts = headers + body + footers
         if getattr(document, "inline_shapes", []):
             warnings.append(
                 "This Word document contains embedded images or visual objects. Their text was not extracted; "

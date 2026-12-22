@@ -407,6 +407,70 @@ def test_docx_keeps_heading_emphasis_paragraph_order_and_table(tmp_path: Path):
     assert "[Page 1]" not in text
 
 
+def test_docx_keeps_text_in_links_fields_insertions_and_text_boxes(tmp_path: Path):
+    from docx import Document
+    from docx.oxml import parse_xml
+
+    def wrapped(xml: str):
+        namespaces = (
+            'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
+            'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"'
+        )
+        return parse_xml(xml.replace(">", f" {namespaces}>", 1))
+
+    def run(text: str) -> str:
+        return f"<w:r><w:t>{text}</w:t></w:r>"
+
+    source = tmp_path / "form.docx"
+    document = Document()
+    link = document.add_paragraph("Send the form to ")
+    link._p.append(wrapped(f"<w:hyperlink>{run('grants@example.com')}</w:hyperlink>"))
+    link.add_run(" before 5 May")
+    edited = document.add_paragraph("Fee: ")
+    edited._p.append(wrapped("<w:del><w:r><w:delText>20</w:delText></w:r></w:del>"))
+    edited._p.append(wrapped(f"<w:ins>{run('30')}</w:ins>"))
+    edited._p.append(wrapped(f"<w:moveFrom>{run(' moved away')}</w:moveFrom>"))
+    field = document.add_paragraph("Name: ")
+    field._p.append(wrapped(f"<w:sdt><w:sdtPr/><w:sdtContent>{run('Maria')}</w:sdtContent></w:sdt>"))
+    box = f"<w:txbxContent><w:p>{run('Boxed note')}</w:p></w:txbxContent>"
+    document.add_paragraph("Beside the box")._p.append(wrapped(
+        f"<w:r><mc:AlternateContent><mc:Choice>{box}</mc:Choice>"
+        f"<mc:Fallback>{box}</mc:Fallback></mc:AlternateContent></w:r>"
+    ))
+    document.save(source)
+
+    assert extract_document(source).text.split("\n\n") == [
+        "Send the form to grants@example.com before 5 May",
+        "Fee: 30",
+        "Name: Maria",
+        "Beside the box",
+        "Boxed note",
+    ]
+
+
+def test_docx_keeps_nested_tables_and_repeated_headers_once(tmp_path: Path):
+    from docx import Document
+
+    source = tmp_path / "report.docx"
+    document = Document()
+    document.sections[0].header.paragraphs[0].text = "Town library"
+    document.sections[0].footer.paragraphs[0].text = "Internal"
+    table = document.add_table(rows=1, cols=2)
+    table.cell(0, 0).text = "Costs"
+    inner = table.cell(0, 1).add_table(rows=1, cols=2)
+    inner.cell(0, 0).text, inner.cell(0, 1).text = "Heating", "400"
+    second = document.add_section()
+    second.header.is_linked_to_previous = False
+    second.header.paragraphs[0].text = "Town library"
+    document.save(source)
+
+    text = extract_document(source).text
+
+    assert "| Costs | Heating \\| 400 |" in text
+    assert text.startswith("Town library") and text.count("Town library") == 1
+    assert text.endswith("Internal")
+
+
 def test_csv_keeps_zero_and_quoted_multiline_cells(tmp_path: Path):
     source = tmp_path / "values.csv"
     source.write_text('Name,Amount,Notes\r\nItem,0,"line one\nline two"\r\n', encoding="utf-8")
