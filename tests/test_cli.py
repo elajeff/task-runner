@@ -30,8 +30,8 @@ def test_status_command_limits_step_output(monkeypatch, capsys, tmp_path):
     import json
     from types import SimpleNamespace
 
-    from runtime.storage import TaskStore
     import runtime.cli as cli_module
+    from runtime.storage import TaskStore
 
     database = tmp_path / "runtime.db"
     store = TaskStore(database)

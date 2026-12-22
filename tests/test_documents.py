@@ -1,6 +1,6 @@
-from pathlib import Path
 import json
 import re
+from pathlib import Path
 
 import pytest
 
@@ -40,6 +40,7 @@ def test_western_windows_text_is_not_read_as_greek(tmp_path: Path, monkeypatch):
 
 def test_missing_ocr_dependency_has_install_instructions(tmp_path: Path, monkeypatch):
     import builtins
+
     import runtime.extraction as extraction
     source = tmp_path / "scan.png"
     source.write_bytes(b"not a real image")
@@ -54,7 +55,7 @@ def test_missing_ocr_dependency_has_install_instructions(tmp_path: Path, monkeyp
 
 
 def test_long_text_is_split_into_bounded_ai_sections(tmp_path: Path):
-    from runtime.generation import _split_sections, MAX_SECTION_CHARS
+    from runtime.generation import MAX_SECTION_CHARS, _split_sections
     source = tmp_path / "long.txt"
     source.write_text(("Paragraph content. " * 1200) + "\n\n" + ("Second paragraph. " * 1200), encoding="utf-8")
     document = extract_document(source)
@@ -159,7 +160,7 @@ def test_resume_sends_every_paragraph_once_after_the_section_size_changes(tmp_pa
 
 
 def test_large_tables_are_split_between_rows(tmp_path: Path):
-    from runtime.generation import _split_sections, MAX_SECTION_CHARS
+    from runtime.generation import MAX_SECTION_CHARS, _split_sections
 
     source = tmp_path / "large.csv"
     source.write_text("Name,Value\n" + "".join(f"row {i},{i}\n" for i in range(3000)), encoding="utf-8")
@@ -171,10 +172,12 @@ def test_large_tables_are_split_between_rows(tmp_path: Path):
 
 
 def test_ocr_warning_is_separate_from_exact_verbatim_extraction(tmp_path: Path):
-    from runtime.extraction import ExtractedDocument
     from runtime.documents import (
-        create_document_job, load_document_job, process_document_job,
+        create_document_job,
+        load_document_job,
+        process_document_job,
     )
+    from runtime.extraction import ExtractedDocument
 
     source = tmp_path / "scan.png"
     source.write_bytes(b"mock image")
@@ -260,6 +263,7 @@ def test_ocr_pdf_keeps_scanned_text_without_a_second_extraction(tmp_path: Path, 
 def test_indra_ocr_uses_documented_python_api_only_when_requested(tmp_path: Path, monkeypatch):
     import sys
     from types import SimpleNamespace
+
     import runtime.extraction as extraction
 
     source = tmp_path / "scan.pdf"
@@ -299,6 +303,7 @@ def test_indra_ocr_uses_documented_python_api_only_when_requested(tmp_path: Path
 def test_image_ocr_prefers_reading_order_text_over_unneeded_markdown_tables(tmp_path: Path, monkeypatch):
     import sys
     from types import SimpleNamespace
+
     import runtime.extraction as extraction
 
     source = tmp_path / "screenshot.png"
@@ -325,6 +330,7 @@ def test_image_ocr_prefers_reading_order_text_over_unneeded_markdown_tables(tmp_
 
 def test_same_document_job_cannot_be_processed_concurrently(tmp_path: Path):
     import threading
+
     from runtime.documents import create_document_job, process_document_job
 
     source = tmp_path / "notes.txt"
@@ -360,7 +366,12 @@ def test_same_document_job_cannot_be_processed_concurrently(tmp_path: Path):
 
 
 def test_malformed_ai_response_leaves_a_recoverable_document_job(tmp_path: Path):
-    from runtime.documents import create_document_job, list_resumable_document_jobs, load_document_job, process_document_job
+    from runtime.documents import (
+        create_document_job,
+        list_resumable_document_jobs,
+        load_document_job,
+        process_document_job,
+    )
 
     source = tmp_path / "notes.txt"
     source.write_text("Definitions need accurate sources.", encoding="utf-8")
@@ -405,8 +416,8 @@ def test_pdf_paragraphs_are_not_read_as_a_table():
 
 
 def test_local_ocr_output_uses_markdown_extension_for_table_layout(tmp_path: Path):
-    from runtime.extraction import ExtractedDocument
     from runtime.documents import create_document_job, process_document_job
+    from runtime.extraction import ExtractedDocument
 
     source = tmp_path / "scan.png"
     source.write_bytes(b"mock image")

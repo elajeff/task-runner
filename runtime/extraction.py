@@ -3,15 +3,14 @@ from __future__ import annotations
 
 import csv
 import io
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date, datetime, time
 from itertools import groupby
 from pathlib import Path
-from typing import Iterable
 from zipfile import ZipFile
 
 from runtime.text_files import decode_text
-
 
 MAX_DOCUMENT_BYTES = 20 * 1024 * 1024
 MAX_DOCUMENT_PAGES = 200

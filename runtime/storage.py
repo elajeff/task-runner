@@ -3,14 +3,14 @@
 import json
 import os
 import sqlite3
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 class TaskStore:
@@ -69,7 +69,7 @@ class TaskStore:
         """Create a consistent SQLite backup, retaining the newest three copies."""
         backup_dir = self.database.parent / "backups"
         backup_dir.mkdir(parents=True, exist_ok=True)
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
         destination = backup_dir / f"{self.database.stem}-{stamp}.db"
         temporary = destination.with_suffix(".tmp")
         target = sqlite3.connect(temporary)

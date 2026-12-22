@@ -13,7 +13,6 @@ from runtime.providers import ModelProvider
 from runtime.storage import TaskStore
 from runtime.tools import ToolError, ToolRegistry
 
-
 MAX_MODEL_RESPONSE_CHARS = 100_000
 MAX_FINISH_RESPONSE_CHARS = 8_000
 MAX_ACTION_ARGUMENTS_CHARS = 120_000

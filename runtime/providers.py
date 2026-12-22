@@ -12,7 +12,6 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
-
 JSON_SYSTEM_PROMPT = (
     "Follow the instructions in the user message. Return exactly one valid JSON "
     "object, with no Markdown fences or text before or after it."

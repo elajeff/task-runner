@@ -15,12 +15,11 @@ from runtime.config import Config
 from runtime.generation import output_schema
 from runtime.providers import (
     AnthropicProvider,
+    OllamaProvider,
     OpenAICompatibleProvider,
     OpenAIProvider,
-    OllamaProvider,
     create_provider,
 )
-
 
 PROVIDER_ENV_NAMES = [
     "AGENT_PROVIDER",

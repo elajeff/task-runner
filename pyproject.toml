@@ -23,7 +23,7 @@ task-runner = "runtime.cli:main"
 task-runner-gui = "runtime.gui:main"
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0"]
+dev = ["pytest>=8.0", "ruff==0.17.8"]
 documents = [
     "pdfplumber==0.11.9",
     "python-docx>=1.1.2",
@@ -46,3 +46,11 @@ where = ["."]
 include = ["runtime*"]
 exclude = ["tests*", "workspace*"]
 namespaces = false
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+# E501: many existing lines are longer than 120.
+ignore = ["E501"]

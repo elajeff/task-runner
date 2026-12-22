@@ -57,6 +57,7 @@ The first OCR run needs an internet connection to download the model. Normal tex
 From the repository root:
 
 ```powershell
+.\.venv\Scripts\python.exe -m ruff check .
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 

@@ -9,28 +9,34 @@ import sys
 import threading
 import tkinter as tk
 from datetime import datetime
-from tkinter import messagebox, scrolledtext, ttk, filedialog
 from pathlib import Path
+from tkinter import filedialog, messagebox, scrolledtext, ttk
 from typing import Any
 
 from dotenv import dotenv_values
 
 from runtime.config import Config, app_data_root, env_file_path
-from runtime.engine import AgentRuntime
 from runtime.documents import (
-    DOCUMENT_OUTPUT_LABELS, DOCUMENT_STATE_FILENAME, create_document_job, list_resumable_document_jobs,
-    load_document_job, process_document_job,
+    DOCUMENT_OUTPUT_LABELS,
+    DOCUMENT_STATE_FILENAME,
+    create_document_job,
+    list_resumable_document_jobs,
+    load_document_job,
+    process_document_job,
 )
+from runtime.engine import AgentRuntime
 from runtime.extraction import IMAGE_EXTENSIONS, SUPPORTED_DOCUMENT_EXTENSIONS, SUPPORTED_DOCUMENT_LABEL
 from runtime.generation import output_schema
 from runtime.providers import create_provider
 from runtime.results_view import build_results_page
 from runtime.settings import (
-    PROVIDER_SETTINGS, load_provider_settings, save_provider_settings, save_workspace_path,
+    PROVIDER_SETTINGS,
+    load_provider_settings,
+    save_provider_settings,
+    save_workspace_path,
 )
 from runtime.storage import TaskStore
 from runtime.tools import ToolRegistry
-
 
 ENV_PATH = env_file_path()
 
