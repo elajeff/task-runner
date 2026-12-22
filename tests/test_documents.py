@@ -4,14 +4,14 @@ import re
 
 import pytest
 
-from runtime.documents import extract_document
+from runtime.extraction import extract_document
 
 
 def test_oversized_document_is_rejected(tmp_path: Path, monkeypatch):
-    import runtime.documents as documents
+    import runtime.extraction as extraction
     source = tmp_path / "big.txt"
     source.write_text("x" * 30)
-    monkeypatch.setattr(documents, "MAX_DOCUMENT_BYTES", 10)
+    monkeypatch.setattr(extraction, "MAX_DOCUMENT_BYTES", 10)
     with pytest.raises(ValueError, match="larger than"):
         extract_document(source)
 
@@ -40,7 +40,7 @@ def test_western_windows_text_is_not_read_as_greek(tmp_path: Path, monkeypatch):
 
 def test_missing_ocr_dependency_has_install_instructions(tmp_path: Path, monkeypatch):
     import builtins
-    import runtime.documents as documents
+    import runtime.extraction as extraction
     source = tmp_path / "scan.png"
     source.write_bytes(b"not a real image")
     real_import = builtins.__import__
@@ -50,11 +50,11 @@ def test_missing_ocr_dependency_has_install_instructions(tmp_path: Path, monkeyp
         return real_import(name, *args, **kwargs)
     monkeypatch.setattr(builtins, "__import__", guarded)
     with pytest.raises(RuntimeError, match="pip install"):
-        documents.extract_document(source, use_ocr=True)
+        extraction.extract_document(source, use_ocr=True)
 
 
 def test_long_text_is_split_into_bounded_ai_sections(tmp_path: Path):
-    from runtime.documents import _split_sections, MAX_SECTION_CHARS
+    from runtime.generation import _split_sections, MAX_SECTION_CHARS
     source = tmp_path / "long.txt"
     source.write_text(("Paragraph content. " * 1200) + "\n\n" + ("Second paragraph. " * 1200), encoding="utf-8")
     document = extract_document(source)
@@ -85,15 +85,15 @@ def test_password_protected_pdf_says_so():
 
 
 def test_scanned_pdf_does_not_invoke_indra_when_ocr_is_disabled(tmp_path: Path, monkeypatch):
-    import runtime.documents as documents
+    import runtime.extraction as extraction
 
     source = tmp_path / "scan.pdf"
     source.write_bytes(b"mock pdf bytes")
 
-    monkeypatch.setattr(documents, "_pdfplumber_extract_pdf", lambda _path: ([(1, "")], []))
-    monkeypatch.setattr(documents, "_indra_extract", lambda _path: (_ for _ in ()).throw(AssertionError("OCR should not run")))
+    monkeypatch.setattr(extraction, "_pdfplumber_extract_pdf", lambda _path: ([(1, "")], []))
+    monkeypatch.setattr(extraction, "_indra_extract", lambda _path: (_ for _ in ()).throw(AssertionError("OCR should not run")))
     with pytest.raises(ValueError, match="Use OCR for scanned PDFs and images"):
-        documents.extract_document(source, use_ocr=False)
+        extraction.extract_document(source, use_ocr=False)
 
 
 def test_document_job_saves_progress_and_skips_completed_sections_on_resume(tmp_path: Path):
@@ -135,6 +135,7 @@ def test_document_job_saves_progress_and_skips_completed_sections_on_resume(tmp_
 
 def test_resume_sends_every_paragraph_once_after_the_section_size_changes(tmp_path: Path, monkeypatch):
     import runtime.documents as documents
+    import runtime.generation as generation
 
     source = tmp_path / "notes.txt"
     source.write_text("\n\n".join(f"paragraph-{i}. " + "word " * 160 for i in range(40)), encoding="utf-8")
@@ -150,7 +151,7 @@ def test_resume_sends_every_paragraph_once_after_the_section_size_changes(tmp_pa
 
     with pytest.raises(RuntimeError, match="temporary provider failure"):
         documents.process_document_job(job_dir, echo_paragraphs)
-    monkeypatch.setattr(documents, "MAX_SECTION_CHARS", 9_000)
+    monkeypatch.setattr(generation, "MAX_SECTION_CHARS", 9_000)
     documents.process_document_job(job_dir, echo_paragraphs)
 
     summary = (job_dir / "02_AI_Results" / "summary.md").read_text(encoding="utf-8")
@@ -158,7 +159,7 @@ def test_resume_sends_every_paragraph_once_after_the_section_size_changes(tmp_pa
 
 
 def test_large_tables_are_split_between_rows(tmp_path: Path):
-    from runtime.documents import _split_sections, MAX_SECTION_CHARS
+    from runtime.generation import _split_sections, MAX_SECTION_CHARS
 
     source = tmp_path / "large.csv"
     source.write_text("Name,Value\n" + "".join(f"row {i},{i}\n" for i in range(3000)), encoding="utf-8")
@@ -170,8 +171,9 @@ def test_large_tables_are_split_between_rows(tmp_path: Path):
 
 
 def test_ocr_warning_is_separate_from_exact_verbatim_extraction(tmp_path: Path):
+    from runtime.extraction import ExtractedDocument
     from runtime.documents import (
-        ExtractedDocument, create_document_job, load_document_job, process_document_job,
+        create_document_job, load_document_job, process_document_job,
     )
 
     source = tmp_path / "scan.png"
@@ -220,18 +222,18 @@ def test_resumable_job_list_excludes_completed_jobs(tmp_path: Path):
 
 
 def test_mixed_pdf_without_ocr_keeps_text_and_warns_about_unreadable_pages(tmp_path: Path, monkeypatch):
-    import runtime.documents as documents
+    import runtime.extraction as extraction
 
     source = tmp_path / "mixed.pdf"
     source.write_bytes(b"mock mixed pdf")
 
     monkeypatch.setattr(
-        documents,
+        extraction,
         "_pdfplumber_extract_pdf",
         lambda _path: ([(1, "Selectable lecture text"), (2, "")], []),
     )
-    monkeypatch.setattr(documents, "_indra_extract", lambda _path: (_ for _ in ()).throw(AssertionError("OCR should not run")))
-    document = documents.extract_document(source, use_ocr=False)
+    monkeypatch.setattr(extraction, "_indra_extract", lambda _path: (_ for _ in ()).throw(AssertionError("OCR should not run")))
+    document = extraction.extract_document(source, use_ocr=False)
     assert "Selectable lecture text" in document.text
     assert document.ocr_used is False
     assert document.warnings and "pages 2" in document.warnings[0]
@@ -239,18 +241,18 @@ def test_mixed_pdf_without_ocr_keeps_text_and_warns_about_unreadable_pages(tmp_p
 
 
 def test_ocr_pdf_keeps_scanned_text_without_a_second_extraction(tmp_path: Path, monkeypatch):
-    import runtime.documents as documents
+    import runtime.extraction as extraction
 
     source = tmp_path / "report.pdf"
     source.write_bytes(b"mock pdf")
     pages = [(1, "Scanned paragraph\n\n|Name|Count|\n|---|---|\n|Alpha|12|"), (2, "Scanned page text")]
-    monkeypatch.setattr(documents, "_indra_extract", lambda _path: (pages, True))
+    monkeypatch.setattr(extraction, "_indra_extract", lambda _path: (pages, True))
 
     def unexpected_layout_pass(_path):
         raise AssertionError("OCR should extract the document once")
 
-    monkeypatch.setattr(documents, "_pdfplumber_extract_pdf", unexpected_layout_pass)
-    result = documents.extract_document(source, use_ocr=True)
+    monkeypatch.setattr(extraction, "_pdfplumber_extract_pdf", unexpected_layout_pass)
+    result = extraction.extract_document(source, use_ocr=True)
     assert result.pages == pages
     assert result.ocr_used is True
 
@@ -258,7 +260,7 @@ def test_ocr_pdf_keeps_scanned_text_without_a_second_extraction(tmp_path: Path, 
 def test_indra_ocr_uses_documented_python_api_only_when_requested(tmp_path: Path, monkeypatch):
     import sys
     from types import SimpleNamespace
-    import runtime.documents as documents
+    import runtime.extraction as extraction
 
     source = tmp_path / "scan.pdf"
     source.write_bytes(b"mock pdf bytes")
@@ -287,17 +289,17 @@ def test_indra_ocr_uses_documented_python_api_only_when_requested(tmp_path: Path
 
     monkeypatch.setitem(sys.modules, "pypdf", SimpleNamespace(PdfReader=lambda _path: FakeReader()))
     monkeypatch.setitem(sys.modules, "indra_ocr", SimpleNamespace(load=load))
-    document = documents.extract_document(source, use_ocr=True)
+    document = extraction.extract_document(source, use_ocr=True)
     assert document.pages == [(1, "# recognized text\n\n中文文本")]
     assert document.ocr_used is True
     assert calls["load"] == {"threads": 2, "mode": "auto"}
-    assert calls["convert"] == (str(source.resolve()), documents.MAX_DOCUMENT_PAGES)
+    assert calls["convert"] == (str(source.resolve()), extraction.MAX_DOCUMENT_PAGES)
 
 
 def test_image_ocr_prefers_reading_order_text_over_unneeded_markdown_tables(tmp_path: Path, monkeypatch):
     import sys
     from types import SimpleNamespace
-    import runtime.documents as documents
+    import runtime.extraction as extraction
 
     source = tmp_path / "screenshot.png"
     source.write_bytes(b"mock image bytes")
@@ -309,12 +311,12 @@ def test_image_ocr_prefers_reading_order_text_over_unneeded_markdown_tables(tmp_
 
     class Converter:
         def convert(self, _path, max_pages):
-            assert max_pages == documents.MAX_DOCUMENT_PAGES
+            assert max_pages == extraction.MAX_DOCUMENT_PAGES
             return [(1, OcrPage())]
 
     monkeypatch.setitem(sys.modules, "indra_ocr", SimpleNamespace(load=lambda **_kwargs: Converter()))
 
-    result = documents.extract_document(source, use_ocr=True)
+    result = extraction.extract_document(source, use_ocr=True)
 
     assert result.pages == [(1, "Account overview\nBalance: 250\nStatus: Active")]
     assert "<table>" not in result.text
@@ -403,7 +405,8 @@ def test_pdf_paragraphs_are_not_read_as_a_table():
 
 
 def test_local_ocr_output_uses_markdown_extension_for_table_layout(tmp_path: Path):
-    from runtime.documents import ExtractedDocument, create_document_job, process_document_job
+    from runtime.extraction import ExtractedDocument
+    from runtime.documents import create_document_job, process_document_job
 
     source = tmp_path / "scan.png"
     source.write_bytes(b"mock image")

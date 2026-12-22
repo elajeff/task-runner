@@ -85,7 +85,7 @@ See [PRIVACY.md](PRIVACY.md) for how data is handled and [THIRD_PARTY_NOTICES.tx
 
 | Path | Contents |
 | --- | --- |
-| `runtime/` | The app: `gui.py` (window), `documents.py` (extraction and AI outputs), `engine.py` (plans and runs agent tasks), `tools.py` (the tools the agent may use), `providers.py` (AI provider adapters), `storage.py` (SQLite task history), `results_view.py` (results page), `settings.py` and `config.py` (settings), `cli.py` (command line) |
+| `runtime/` | The app: `gui.py` (window), `extraction.py` (reads documents), `generation.py` (AI outputs), `documents.py` (document jobs), `text_files.py` (text encodings), `engine.py` (plans and runs agent tasks), `tools.py` (the tools the agent may use), `providers.py` (AI provider adapters), `storage.py` (SQLite task history), `results_view.py` (results page), `settings.py` and `config.py` (settings), `cli.py` (command line) |
 | `tests/` | pytest tests and fixtures |
 | `packaging/` | Windows build scripts and the PyInstaller spec |
 | `workspace/` | Example workspace for agent tasks |

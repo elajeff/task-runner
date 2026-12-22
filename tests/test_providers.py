@@ -12,7 +12,7 @@ import pytest
 import runtime.config as config_module
 import runtime.providers as provider_module
 from runtime.config import Config
-from runtime.documents import output_schema
+from runtime.generation import output_schema
 from runtime.providers import (
     AnthropicProvider,
     OpenAICompatibleProvider,
