@@ -621,7 +621,7 @@ def create_document_job(source: Path, selected: list[str], use_ocr: bool, output
     if not selected or len(set(selected)) != len(selected) or set(selected) - allowed:
         raise ValueError("Select at least one supported output.")
     stat = source.stat()
-    safe_stem = re.sub(r"[^A-Za-z0-9._-]+", "_", source.stem).strip("._-") or "document"
+    safe_stem = re.sub(r"[^\w.-]+", "_", source.stem).strip("._-") or "document"
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     base = Path(output_root).expanduser().resolve() / f"{safe_stem}_{stamp}"
     job_dir = base
