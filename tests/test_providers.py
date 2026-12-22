@@ -224,6 +224,21 @@ def test_document_schema_reaches_each_provider(monkeypatch: pytest.MonkeyPatch):
     assert sent["format"] == schema
 
 
+def test_ollama_gets_a_larger_context_for_long_agent_prompts(monkeypatch: pytest.MonkeyPatch):
+    contexts = []
+
+    def fake_urlopen(request, timeout):
+        contexts.append(json.loads(request.data)["options"]["num_ctx"])
+        return io.BytesIO(b'{"message":{"content":"{}"}}')
+
+    monkeypatch.setattr(provider_module, "urlopen", fake_urlopen)
+    provider = OllamaProvider("http://localhost:11434", "test-model")
+    provider.generate_json("a" * 19_000)
+    provider.generate_json("a" * 42_000)
+
+    assert contexts == [provider_module.OLLAMA_CONTEXT_TOKENS, provider_module.OLLAMA_LONG_CONTEXT_TOKENS]
+
+
 def test_ollama_error_includes_the_server_message(monkeypatch: pytest.MonkeyPatch):
     def refuse(request, timeout):
         body = io.BytesIO(b'{"error":"request (15425 tokens) exceeds the available context size"}')
