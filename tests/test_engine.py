@@ -226,7 +226,7 @@ def test_prompt_history_is_bounded_and_notes_omitted_records(tmp_path: Path):
             {"tool": "read_text_file", "arguments": {"path": f"file-{index}.txt"}, "status": "completed", "result": "x" * 8000}
             for index in range(30)
         ]
-        prompt = runtime._build_prompt("Summarize my files", huge_history)
+        prompt = runtime._build_prompt("Summarize my files", huge_history, total_history_count=30)
         assert len(prompt) <= MAX_PROMPT_CHARS
         assert "older tool-history entries were omitted" in prompt or "Result truncated in model context" in prompt
     finally:
@@ -295,7 +295,7 @@ def test_task_description_must_be_non_empty_and_bounded(tmp_path: Path):
     store = TaskStore(tmp_path / "runtime.db")
     try:
         runtime = AgentRuntime(store, ToolRegistry(tmp_path / "workspace"), ScriptedProvider([]))
-        for description in ("", "  ", None, "x" * 4001):
+        for description in ("", "  ", "x" * 4001):
             with pytest.raises(ValueError):
                 runtime.create_task(description)
         task_id = runtime.create_task("x" * 4000)

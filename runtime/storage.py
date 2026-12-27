@@ -56,14 +56,11 @@ class TaskStore:
         )
 
     def close(self) -> None:
-        if self._connection is None:
-            return
         try:
             if self._connection.total_changes > self._changes_at_backup:
                 self._create_backup()
         finally:
             self._connection.close()
-            self._connection = None
 
     def _create_backup(self) -> None:
         """Create a consistent SQLite backup, retaining the newest three copies."""
@@ -139,16 +136,11 @@ class TaskStore:
         return [dict(row) for row in rows]
 
     def get_steps(self, task_id: str, limit: int | None = None) -> list[dict[str, Any]]:
-        if limit is None:
-            rows = self._connection.execute(
-                "SELECT * FROM steps WHERE task_id = ? ORDER BY sequence", (task_id,)
-            ).fetchall()
-            return [dict(row) for row in rows]
         # Load the newest rows first for a bounded query, then reverse them so callers
         # still see chronological order. The full database history is not changed.
         rows = self._connection.execute(
             "SELECT * FROM steps WHERE task_id = ? ORDER BY sequence DESC LIMIT ?",
-            (task_id, limit),
+            (task_id, -1 if limit is None else limit),  # SQLite reads -1 as no limit.
         ).fetchall()
         return [dict(row) for row in reversed(rows)]
 
@@ -167,11 +159,11 @@ class TaskStore:
             )
         return int(cursor.lastrowid)
 
-    def mark_step_uncertain(self, step_id: int, reason: str = "Process stopped before the outcome was saved.") -> None:
+    def mark_step_uncertain(self, step_id: int) -> None:
         with self._connection:
             self._connection.execute(
                 "UPDATE steps SET status = 'uncertain', error_text = ?, finished_at = ? WHERE id = ? AND status = 'running'",
-                (reason[:2000], _now(), step_id),
+                ("Process stopped before the outcome was saved.", _now(), step_id),
             )
 
     def get_uncertain_step(self, task_id: str) -> dict[str, Any] | None:
@@ -209,8 +201,6 @@ class TaskStore:
             )
 
     def set_task_status(self, task_id: str, status: str, *, response: str | None = None, error: str | None = None) -> None:
-        if status not in {"running", "completed", "failed", "paused"}:
-            raise ValueError(f"Unsupported task status: {status}")
         with self._connection:
             self._connection.execute(
                 "UPDATE tasks SET status = ?, final_response = ?, error_text = ?, updated_at = ? WHERE id = ?",
