@@ -100,9 +100,8 @@ class RuntimeWindow:
 
     def _load_settings_cache(self) -> None:
         values = dotenv_values(ENV_PATH) if ENV_PATH.exists() else {}
-        selected = str(os.environ.get("AGENT_PROVIDER", values.get("AGENT_PROVIDER") or "gemini"))
+        selected = str(os.environ.get("AGENT_PROVIDER", values.get("AGENT_PROVIDER") or "gemini")).strip().lower()
         if selected not in PROVIDER_SETTINGS:
-            # Migrate unsupported provider choices from older local .env files.
             selected = "gemini"
             os.environ["AGENT_PROVIDER"] = selected
         for provider in PROVIDER_SETTINGS:

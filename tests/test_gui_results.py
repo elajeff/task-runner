@@ -165,6 +165,17 @@ def test_apply_app_icon_silently_skips_missing_icon(tmp_path: Path, monkeypatch)
     gui._apply_app_icon(FakeRoot())
 
 
+def test_window_accepts_the_same_provider_spelling_as_the_config(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(gui, "ENV_PATH", tmp_path / ".env")
+    monkeypatch.setenv("AGENT_PROVIDER", " OpenAI ")
+    window = _window(tmp_path)
+    window.settings_cache = {}
+
+    window._load_settings_cache()
+
+    assert window.active_provider == "openai"
+
+
 def test_refreshing_unchanged_task_details_keeps_the_selection():
     import tkinter as tk
 
