@@ -31,8 +31,6 @@ Releases are unsigned unless the release notes say otherwise. See [CODE_SIGNING_
 - **Agent tasks:** describe what you want and pick a working folder. If you don't know the filenames, ask the agent to list the files first.
 - **Provider settings:** set up the AI provider and credentials used for AI outputs and agent tasks.
 
-Local extraction and OCR never send document contents to an AI provider. An AI output or agent task sends the relevant text to the provider you configured.
-
 ## Run from source
 
 Python 3.13 (64-bit) works best, mainly for the optional OCR. From the repository root in PowerShell:
@@ -91,13 +89,13 @@ See [PRIVACY.md](PRIVACY.md) for how data is handled and [THIRD_PARTY_NOTICES.tx
 | `packaging/` | Windows build scripts and the PyInstaller spec |
 | `workspace/` | Example workspace for agent tasks |
 | `assets/`, `docs/` | Icons and screenshots |
-| `.github/workflows/` | The release build |
+| `.github/workflows/` | The tests and the release build |
 
 ## Limitations
 
 - Extraction tries to keep reading order, headings, paragraphs and tables, but it doesn't reproduce the page layout. Multi-column pages, merged or complex tables, charts, floating objects, handwriting and poor scans can come out wrong, so check important values against the source.
 - OCR quality depends on the language, image clarity, font and layout.
-- Agent tasks work with text files in the workspace folder. They can't run code or shell commands.
+- Agent tasks only work with text files.
 
 ## License
 
