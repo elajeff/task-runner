@@ -55,6 +55,12 @@ def _describe_planned_action(tool: str, arguments: dict[str, Any]) -> str:
     return f"Attempt tool call {tool}"
 
 
+def _shorten(value: Any) -> Any:
+    if isinstance(value, str) and len(value) > MAX_HISTORY_RESULT_CHARS:
+        return value[:MAX_HISTORY_RESULT_CHARS] + "\n[Truncated in model context; full value remains in local history.]"
+    return value
+
+
 class AgentRuntime:
     def __init__(self, store: TaskStore, tools: ToolRegistry, model: ModelProvider, max_steps: int = 8) -> None:
         self.store = store
@@ -201,11 +207,8 @@ class AgentRuntime:
         # limit. Full records remain in SQLite; only the model context is shortened.
         limited_history: list[dict[str, Any]] = []
         for original in history[-MAX_HISTORY_ENTRIES:]:
-            item = dict(original)
-            for field in ("result", "error"):
-                value = item.get(field)
-                if isinstance(value, str) and len(value) > MAX_HISTORY_RESULT_CHARS:
-                    item[field] = value[:MAX_HISTORY_RESULT_CHARS] + "\n[Result truncated in model context; full value remains in local history.]"
+            item = {field: _shorten(value) for field, value in original.items()}
+            item["arguments"] = {name: _shorten(value) for name, value in original["arguments"].items()}
             limited_history.append(item)
 
         total_entries = len(history) if total_history_count is None else max(len(history), total_history_count)
