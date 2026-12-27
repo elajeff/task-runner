@@ -228,9 +228,22 @@ def test_prompt_history_is_bounded_and_notes_omitted_records(tmp_path: Path):
         ]
         prompt = runtime._build_prompt("Summarize my files", huge_history)
         assert len(prompt) <= MAX_PROMPT_CHARS
-        assert "older tool-history entries were omitted" in prompt or "Result truncated in model context" in prompt
+        assert "older tool-history entries were omitted" in prompt
     finally:
         store.close()
+
+
+def test_a_large_write_stays_in_the_prompt_history(tmp_path: Path):
+    write = {
+        "tool": "write_text_file", "arguments": {"path": "report.md", "content": "x" * 90_000},
+        "status": "completed", "result": {"path": "report.md"},
+    }
+    with TaskStore(tmp_path / "runtime.db") as store:
+        runtime = AgentRuntime(store, ToolRegistry(tmp_path / "workspace"), ScriptedProvider([]))
+        prompt = runtime._build_prompt("Write a report", [write], total_history_count=1)
+
+    assert len(prompt) <= MAX_PROMPT_CHARS
+    assert "report.md" in prompt
 
 
 def test_invalid_task_id_is_rejected_before_lock_path_is_built(tmp_path: Path):
