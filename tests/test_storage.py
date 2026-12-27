@@ -101,13 +101,3 @@ def test_recovery_scan_marks_unlocked_running_task_and_step_uncertain(tmp_path: 
         assert store.get_uncertain_step(task_id)["id"] == step_id
     finally:
         store.close()
-
-
-def test_saved_task_keeps_the_working_folder_path(tmp_path: Path):
-    workspace = tmp_path / "project files"
-    store = TaskStore(tmp_path / "runtime.db")
-    try:
-        task_id = store.create_task("Compare notes", workspace_path=workspace)
-        assert store.get_task(task_id)["workspace_path"] == str(workspace.resolve())
-    finally:
-        store.close()

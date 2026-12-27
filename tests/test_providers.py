@@ -93,7 +93,7 @@ def test_config_rejects_invalid_boolean(monkeypatch: pytest.MonkeyPatch, tmp_pat
         Config.from_environment()
 
 
-def test_openai_adapter_uses_json_mode(monkeypatch: pytest.MonkeyPatch):
+def test_openai_adapter_uses_json_mode():
     captured = {}
     fake_response = SimpleNamespace(
         choices=[SimpleNamespace(message=SimpleNamespace(content='{"action":"finish"}'))]
@@ -103,18 +103,15 @@ def test_openai_adapter_uses_json_mode(monkeypatch: pytest.MonkeyPatch):
             completions=SimpleNamespace(create=lambda **kwargs: captured.update(kwargs) or fake_response)
         )
     )
-    fake_module = ModuleType("openai")
-    fake_module.OpenAI = lambda **kwargs: fake_client
-    monkeypatch.setitem(sys.modules, "openai", fake_module)
-
     provider = OpenAIProvider("secret-test-key", "test-model")
+    provider._client = fake_client
     assert provider.generate_json("Return an action") == '{"action":"finish"}'
     assert captured["model"] == "test-model"
     assert captured["response_format"] == {"type": "json_object"}
     assert captured["max_completion_tokens"] == provider_module.HOSTED_OUTPUT_TOKENS
 
 
-def test_anthropic_adapter_joins_text_blocks(monkeypatch: pytest.MonkeyPatch):
+def test_anthropic_adapter_joins_text_blocks():
     captured = {}
     response = SimpleNamespace(content=[
         SimpleNamespace(type="text", text='{"action":'),
@@ -124,18 +121,15 @@ def test_anthropic_adapter_joins_text_blocks(monkeypatch: pytest.MonkeyPatch):
     fake_client = SimpleNamespace(
         messages=SimpleNamespace(create=lambda **kwargs: captured.update(kwargs) or response)
     )
-    fake_module = ModuleType("anthropic")
-    fake_module.Anthropic = lambda **kwargs: fake_client
-    monkeypatch.setitem(sys.modules, "anthropic", fake_module)
-
     provider = AnthropicProvider("secret-test-key", "test-model")
+    provider._client = fake_client
     assert provider.generate_json("Return an action") == '{"action":\n"finish"}'
     assert captured["model"] == "test-model"
     assert captured["max_tokens"] == provider_module.HOSTED_OUTPUT_TOKENS
     assert captured["system"]
 
 
-def test_openai_compatible_supports_local_server_without_key(monkeypatch: pytest.MonkeyPatch):
+def test_openai_compatible_supports_local_server_without_key():
     captured = {}
     response = SimpleNamespace(
         choices=[SimpleNamespace(message=SimpleNamespace(content='{"action":"finish"}'))]
@@ -145,11 +139,8 @@ def test_openai_compatible_supports_local_server_without_key(monkeypatch: pytest
             completions=SimpleNamespace(create=lambda **kwargs: captured.update(kwargs) or response)
         )
     )
-    fake_module = ModuleType("openai")
-    fake_module.OpenAI = lambda **kwargs: fake_client
-    monkeypatch.setitem(sys.modules, "openai", fake_module)
-
     provider = OpenAICompatibleProvider(None, "http://localhost:1234/v1", "local-model", json_mode=False)
+    provider._client = fake_client
     assert provider.generate_json("Return an action") == '{"action":"finish"}'
     assert "response_format" not in captured
     assert captured["max_tokens"] == provider_module.LOCAL_OUTPUT_TOKENS
@@ -287,29 +278,12 @@ def test_unsupported_provider_has_actionable_message():
 
 
 def test_factory_selects_dedicated_openai_and_anthropic_adapters(monkeypatch: pytest.MonkeyPatch):
-    made = []
-
-    class MarkerProvider:
-        def generate_json(self, prompt: str) -> str:
-            return '{"action":"finish"}'
-
-    def factory(name):
-        def create(api_key, model):
-            made.append((name, api_key, model))
-            return MarkerProvider()
-        return create
-
-    monkeypatch.setattr(provider_module, "OpenAIProvider", factory("openai"))
-    monkeypatch.setattr(provider_module, "AnthropicProvider", factory("anthropic"))
+    monkeypatch.setattr(provider_module, "OpenAIProvider", lambda *args: ("openai", *args))
+    monkeypatch.setattr(provider_module, "AnthropicProvider", lambda *args: ("anthropic", *args))
 
     for name in ("openai", "anthropic"):
         config = SimpleNamespace(provider=name, api_key="test-key", model="test-model")
-        assert isinstance(create_provider(config), MarkerProvider)
-
-    assert made == [
-        ("openai", "test-key", "test-model"),
-        ("anthropic", "test-key", "test-model"),
-    ]
+        assert create_provider(config) == (name, "test-key", "test-model")
 
 
 def test_gemini_adapter_sets_timeout_and_output_limit(monkeypatch: pytest.MonkeyPatch):
@@ -324,20 +298,10 @@ def test_gemini_adapter_sets_timeout_and_output_limit(monkeypatch: pytest.Monkey
             captured["request"].update(kwargs)
             return SimpleNamespace(text='{"action":"finish","response":"ok"}')
 
-    class FakeTypes:
-        @staticmethod
-        def HttpOptions(**kwargs):
-            return kwargs
-
-        @staticmethod
-        def GenerateContentConfig(**kwargs):
-            return kwargs
-
     genai_module = ModuleType("google.genai")
     genai_module.Client = FakeClient
     types_module = ModuleType("google.genai.types")
-    types_module.HttpOptions = FakeTypes.HttpOptions
-    types_module.GenerateContentConfig = FakeTypes.GenerateContentConfig
+    types_module.HttpOptions = types_module.GenerateContentConfig = dict
     google_module = ModuleType("google")
     google_module.genai = genai_module
     monkeypatch.setitem(sys.modules, "google", google_module)
