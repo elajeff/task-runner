@@ -16,13 +16,7 @@ from PyInstaller.utils.win32.versioninfo import (
 # SPECPATH is the directory containing this spec file. Its parent is the
 # project root, where pyproject.toml and runtime/ live.
 ROOT = Path(SPECPATH).resolve().parent
-PROJECT_FILE = ROOT / "pyproject.toml"
-if not PROJECT_FILE.is_file():
-    raise FileNotFoundError(
-        f"Could not find pyproject.toml at {PROJECT_FILE}. "
-        "Build from the project's packaging/task-runner.spec file."
-    )
-PROJECT = tomllib.loads(PROJECT_FILE.read_text(encoding="utf-8"))["project"]
+PROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
 ICON_PATH = ROOT / "assets" / "task-runner.ico"
 if not ICON_PATH.is_file():
     raise FileNotFoundError(
@@ -62,10 +56,8 @@ version_info = VSVersionInfo(
 )
 
 datas = [(str(ICON_PATH), "assets")]
-binaries = []
-# The runtime modules and Indra OCR's lazy-loaded Python modules are not all
-# discoverable through the GUI entry point alone. Collect those modules only.
-hiddenimports = collect_submodules("runtime") + collect_submodules("indra_ocr")
+# Indra OCR loads its Python modules lazily, so the import analysis misses them.
+hiddenimports = collect_submodules("indra_ocr")
 datas += collect_data_files("indra_ocr")
 
 # Do not collect entire distributions. PyInstaller's standard hooks and import
@@ -75,7 +67,6 @@ datas += collect_data_files("indra_ocr")
 a = Analysis(
     [str(ROOT / "runtime" / "gui.py")],
     pathex=[str(ROOT)],
-    binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
     hookspath=[],

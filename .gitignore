@@ -4,7 +4,6 @@
 !.env.example
 
 # Python environments and generated files
-.venv/
 .venv*/
 venv/
 __pycache__/
@@ -26,6 +25,5 @@ data/*.db-shm
 data/*.db-wal
 data/backups/
 workspace/*
-!workspace/.gitkeep
 !workspace/notes.txt.example
 .runtime-locks/
