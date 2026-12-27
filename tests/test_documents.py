@@ -384,6 +384,18 @@ def test_malformed_ai_response_leaves_a_recoverable_document_job(tmp_path: Path)
     assert any(Path(job["job_dir"]) == job_dir for job in list_resumable_document_jobs(tmp_path / "document_outputs"))
 
 
+def test_half_an_emoji_in_an_ai_reply_does_not_stop_the_job(tmp_path: Path):
+    from runtime.documents import create_document_job, process_document_job
+
+    source = tmp_path / "notes.txt"
+    source.write_text("Some notes.", encoding="utf-8")
+    job_dir = create_document_job(source, ["summary"], False, tmp_path / "outputs")
+
+    process_document_job(job_dir, lambda _prompt: json.dumps({"summary": "Good \ud83d work"}))
+
+    assert (job_dir / "02_AI_Results" / "summary.md").read_text(encoding="utf-8") == "Good ? work"
+
+
 def test_pdf_extraction_detects_and_preserves_tables():
     source = Path(__file__).parent / "fixtures" / "structured_table.pdf"
     document = extract_document(source)

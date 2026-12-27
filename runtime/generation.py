@@ -91,4 +91,5 @@ def _generate_section(
         raise RuntimeError(f"The AI returned malformed output for section {index}.") from exc
     if not isinstance(parsed, dict) or any(not isinstance(parsed.get(key), str) for key in ai_selected):
         raise RuntimeError(f"The AI response for section {index} did not include every selected output as text.")
-    return {key: parsed[key] for key in ai_selected}
+    # Half of an emoji (a lone surrogate) can't be saved as UTF-8, so it becomes "?".
+    return {key: parsed[key].encode("utf-8", "replace").decode("utf-8") for key in ai_selected}

@@ -253,6 +253,11 @@ class AgentRuntime:
             raise ValueError("The model did not return valid JSON.") from exc
         if not isinstance(action, dict):
             raise ValueError("The model response must be a JSON object.")
+        try:
+            json.dumps(action, ensure_ascii=False).encode("utf-8")
+        except UnicodeEncodeError as exc:
+            # SQLite and the next request to the provider both need valid UTF-8.
+            raise ValueError("The model response contains half of an emoji (a lone surrogate).") from exc
         kind = action.get("action")
         if kind == "finish":
             response = action.get("response")

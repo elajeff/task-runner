@@ -166,6 +166,18 @@ def test_model_can_correct_an_invalid_reply(tmp_path: Path):
     assert "Tool arguments must be a JSON object" in model.prompts[1]
 
 
+@pytest.mark.parametrize("reply", [
+    {"action": "tool", "tool": "write_text_file", "arguments": {"path": "a.txt", "content": "hi \ud83d"}},
+    {"action": "finish", "response": "Saved \ud83d"},
+])
+def test_model_can_correct_a_reply_with_half_an_emoji(tmp_path: Path, reply: dict):
+    model = ScriptedProvider([reply, {"action": "finish", "response": "Done."}])
+    with TaskStore(tmp_path / "runtime.db") as store:
+        runtime = AgentRuntime(store, ToolRegistry(tmp_path / "workspace"), model)
+        assert runtime.run(runtime.create_task("Write a note"))["status"] == "completed"
+    assert "half of an emoji" in model.prompts[1]
+
+
 def test_repeated_tool_errors_stop_at_the_step_limit(tmp_path: Path):
     bad_call = {"action": "tool", "tool": "read_text_file", "arguments": {"path": "missing.txt"}}
     model = ScriptedProvider([bad_call] * 5)
