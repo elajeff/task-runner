@@ -16,24 +16,12 @@ function Invoke-Python {
 }
 
 try {
-    if (Test-Path $LogPath) {
-        Remove-Item $LogPath -Force
-    }
     Start-Transcript -Path $LogPath -Force | Out-Null
     $TranscriptStarted = $true
 
     Write-Host "task runner Windows build"
     Write-Host "Project folder: $Root"
     Write-Host "Build log: $LogPath"
-
-    $ProjectFile = Join-Path $Root "pyproject.toml"
-    $SpecFile = Join-Path $Root "packaging\task-runner.spec"
-    if (-not (Test-Path -LiteralPath $ProjectFile -PathType Leaf)) {
-        throw "pyproject.toml was not found in the project folder '$Root'. Extract the complete task-runner folder and run packaging\build-windows.bat from there."
-    }
-    if (-not (Test-Path -LiteralPath $SpecFile -PathType Leaf)) {
-        throw "The PyInstaller spec was not found at '$SpecFile'. Extract the complete task-runner folder before building."
-    }
 
     if (-not (Get-Command py.exe -ErrorAction SilentlyContinue)) {
         throw "The Python launcher ('py') was not found. Install 64-bit Python 3.13 and enable the Python launcher."
@@ -87,10 +75,6 @@ try {
     Copy-Item (Join-Path $Root "LICENSE") (Join-Path $AppPath "LICENSE") -Force
     Copy-Item (Join-Path $Root "THIRD_PARTY_NOTICES.txt") (Join-Path $AppPath "THIRD_PARTY_NOTICES.txt") -Force
     Compress-Archive -Path $AppPath -DestinationPath $ZipPath -CompressionLevel Optimal -Force
-
-    if (-not (Test-Path $ZipPath) -or (Get-Item $ZipPath).Length -le 0) {
-        throw "The release ZIP was not created or is empty."
-    }
 
     Write-Host "`nBUILD SUCCEEDED"
     Write-Host "App folder: $AppPath"

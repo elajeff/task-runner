@@ -19,7 +19,6 @@ def prepare_icon() -> Path:
             image.convert("RGBA"),
             (256, 256),
             method=Image.Resampling.LANCZOS,
-            centering=(0.5, 0.5),
         )
         icon_image.save(
             ICON_FILE,
