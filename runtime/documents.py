@@ -35,21 +35,9 @@ DOCUMENT_OUTPUT_LABELS = {
 }
 
 
-def _write_json_atomically(path: Path, value: dict) -> None:
-    """Replace a JSON checkpoint atomically so a crash cannot leave half a file."""
-    temporary = path.with_name(path.name + ".tmp")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with temporary.open("w", encoding="utf-8", newline="\n") as handle:
-        json.dump(value, handle, ensure_ascii=False, indent=2)
-        handle.write("\n")
-        handle.flush()
-        os.fsync(handle.fileno())
-    os.replace(temporary, path)
-
-
 def _save_document_state(job_dir: Path, state: dict) -> None:
     state["updated_at"] = datetime.now(UTC).isoformat()
-    _write_json_atomically(job_dir / DOCUMENT_STATE_FILENAME, state)
+    _write_job_output(job_dir, DOCUMENT_STATE_FILENAME, json.dumps(state, ensure_ascii=False, indent=2) + "\n")
 
 
 def load_document_job(job_dir: Path) -> dict:
@@ -101,7 +89,6 @@ def create_document_job(source: Path, selected: list[str], use_ocr: bool, output
         "ocr_used": False,
         "extraction_warnings": [],
         "completed_sections": {},
-        "written_outputs": [],
         "error": None,
         "created_at": now,
         "updated_at": now,
@@ -117,8 +104,6 @@ def list_resumable_document_jobs(output_root: Path) -> list[dict]:
         return []
     jobs: list[dict] = []
     for job_dir in output_root.iterdir():
-        if not (job_dir / DOCUMENT_STATE_FILENAME).is_file():
-            continue
         try:
             state = load_document_job(job_dir)
         except ValueError:
@@ -130,7 +115,7 @@ def list_resumable_document_jobs(output_root: Path) -> list[dict]:
 
 
 def _write_job_output(job_dir: Path, filename: str, content: str) -> None:
-    """Write one result file atomically. Rewriting on resume is safe and deterministic."""
+    """Write one file atomically, so a crash can't leave half of it."""
     target = job_dir / filename
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary = target.with_name(target.name + ".tmp")
@@ -166,7 +151,6 @@ def _process_document_job_locked(
     extract_fn: Callable[..., ExtractedDocument] = extract_document,
 ) -> Path:
     """Checkpoint extraction, each completed AI section, and each output file."""
-    job_dir = Path(job_dir).expanduser().resolve()
     state = load_document_job(job_dir)
     if state.get("status") == "completed":
         return job_dir
@@ -177,7 +161,6 @@ def _process_document_job_locked(
 
     state["status"] = "running"
     state["error"] = None
-    state["stage"] = state.get("stage") or "created"
     _save_document_state(job_dir, state)
 
     try:
@@ -204,9 +187,9 @@ def _process_document_job_locked(
             if progress:
                 progress("Extracting document text…")
             document = extract_fn(source, use_ocr=bool(state.get("use_ocr")))
-            state["pages"] = [[int(number), str(text)] for number, text in document.pages]
-            state["ocr_used"] = bool(document.ocr_used)
-            state["extraction_warnings"] = list(document.warnings or [])
+            state["pages"] = document.pages
+            state["ocr_used"] = document.ocr_used
+            state["extraction_warnings"] = document.warnings
             state["stage"] = "extracted"
             state["last_completed_step"] = f"Extracted text from {len(document.pages)} page(s)."
             _save_document_state(job_dir, state)
@@ -262,7 +245,7 @@ def _process_document_job_locked(
                 "Local OCR was used to read this document. OCR can misread names, numbers, punctuation, "
                 "tables and formatting. Check the extracted text and any generated outputs against the original."
             )
-        processing_notes.extend(document.warnings or [])
+        processing_notes.extend(document.warnings)
         if processing_notes:
             outputs["processing_notes"] = "## Processing notes\n\n" + "\n\n".join(processing_notes) + "\n"
 
@@ -273,9 +256,6 @@ def _process_document_job_locked(
         for key, content in outputs.items():
             filename = OUTPUT_FILENAMES[key]
             _write_job_output(job_dir, filename, content)
-            written = set(state.get("written_outputs", []))
-            written.add(filename)
-            state["written_outputs"] = sorted(written)
             state["last_completed_step"] = f"Saved {filename}."
             _save_document_state(job_dir, state)
 
@@ -283,7 +263,6 @@ def _process_document_job_locked(
         state["stage"] = "completed"
         state["last_completed_step"] = f"Saved {len(outputs)} output file(s)."
         state["current_section"] = None
-        state["completed_at"] = datetime.now(UTC).isoformat()
         _save_document_state(job_dir, state)
         if progress:
             progress("Document outputs saved.")
@@ -291,8 +270,5 @@ def _process_document_job_locked(
     except Exception as exc:
         state["status"] = "failed"
         state["error"] = f"{type(exc).__name__}: {exc}"[:2000]
-        state["last_completed_step"] = state.get("last_completed_step") or (
-            "The document job stopped before completing extraction or generation."
-        )
         _save_document_state(job_dir, state)
         raise

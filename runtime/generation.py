@@ -42,8 +42,6 @@ def _split_sections(pages: list[tuple[int, str]], *, page_labels: bool = True) -
             if current and size + len(page_text) > MAX_SECTION_CHARS:
                 sections.append("\n\n".join(current))
                 current, size = [], 0
-            if len(page_text) > MAX_SECTION_CHARS:
-                raise ValueError(f"Page {number} contains a section that is too long to process safely.")
             current.append(page_text)
             size += len(page_text) + 2
     if current:
@@ -87,7 +85,7 @@ def _generate_section(
         raise RuntimeError(f"The AI response for section {index} was missing or exceeded the 100,000-character limit.")
     try:
         parsed = json.loads(raw)
-    except (json.JSONDecodeError, TypeError) as exc:
+    except json.JSONDecodeError as exc:
         raise RuntimeError(f"The AI returned malformed output for section {index}.") from exc
     if not isinstance(parsed, dict) or any(not isinstance(parsed.get(key), str) for key in ai_selected):
         raise RuntimeError(f"The AI response for section {index} did not include every selected output as text.")

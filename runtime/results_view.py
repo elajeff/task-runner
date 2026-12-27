@@ -1,13 +1,17 @@
 """Build a safe, readable HTML preview of saved document outputs."""
 from __future__ import annotations
 
-import os
 import re
 from html import escape, unescape
 from html.parser import HTMLParser
 from pathlib import Path
 
-from runtime.documents import DOCUMENT_OUTPUT_LABELS, OUTPUT_FILENAMES, load_document_job
+import mistune
+from mistune.plugins.formatting import strikethrough
+from mistune.plugins.table import table
+
+from runtime.documents import DOCUMENT_OUTPUT_LABELS, OUTPUT_FILENAMES, _write_job_output, load_document_job
+from runtime.extraction import _rows_to_markdown
 
 RESULTS_PAGE_FILENAME = "results.html"
 _OUTPUT_ORDER = ("verbatim", "summary", "notes", "definitions", "questions", "processing_notes")
@@ -62,7 +66,6 @@ class _TableTextParser(HTMLParser):
         self._cell_parts: list[str] | None = None
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        tag = tag.lower()
         if tag == "table" and not self._in_table:
             self._in_table = True
         elif self._in_table and tag == "tr":
@@ -73,11 +76,8 @@ class _TableTextParser(HTMLParser):
             self._cell_parts.append(" ")
 
     def handle_endtag(self, tag: str) -> None:
-        tag = tag.lower()
         if self._in_table and tag in {"th", "td"} and self._cell_parts is not None:
             value = re.sub(r"\s+", " ", "".join(self._cell_parts)).strip()
-            # A backslash protects literal pipes inside Markdown table cells.
-            value = value.replace("|", r"\|")
             if self._row is not None:
                 self._row.append(value)
             self._cell_parts = None
@@ -102,19 +102,8 @@ def _html_table_to_markdown(table_markup: str) -> str | None:
         parser.close()
     except Exception:
         return None
-    rows = [row for row in parser.rows if row]
-    if not rows:
-        return None
-    width = max(len(row) for row in rows)
-    rows = [row + [""] * (width - len(row)) for row in rows]
-
-    # Markdown requires a header row. Use the first source row even when the
-    # original HTML used only <td> cells; this preserves the table's columns.
-    header = rows[0]
-    body = rows[1:]
-    rendered = ["| " + " | ".join(header) + " |", "| " + " | ".join(["---"] * width) + " |"]
-    rendered.extend("| " + " | ".join(row) + " |" for row in body)
-    return "\n".join(rendered)
+    # The first row becomes the header, which Markdown requires, even if it only has <td> cells.
+    return _rows_to_markdown(parser.rows) or None
 
 
 def _normalize_editor_tables(content: str) -> str:
@@ -137,20 +126,12 @@ def _normalize_editor_tables(content: str) -> str:
         chunks.append(markdown_table if markdown_table else escape(match.group(0)))
         cursor = match.end()
     chunks.append(content[cursor:])
-    return "\n".join(part for part in chunks if part is not None)
+    return "\n".join(chunks)
 
 
 def _render_markdown(content: str) -> str:
     """Render Markdown and safely make pasted HTML tables readable."""
     content = _normalize_editor_tables(content)
-    try:
-        import mistune
-        from mistune.plugins.formatting import strikethrough
-        from mistune.plugins.table import table
-    except ImportError:
-        # Keep viewing available in incomplete source installs; packaged builds include Mistune.
-        return f"<pre>{escape(content)}</pre>"
-
     renderer = mistune.HTMLRenderer(escape=True)
     parser = mistune.Markdown(renderer=renderer, plugins=[table, strikethrough])
     # The extractors write <br> for line breaks, which the renderer escapes with all other HTML.
@@ -206,8 +187,5 @@ def build_results_page(job_dir: Path) -> Path | None:
         '<footer>Review important values against the original document, especially where OCR or complex layouts were used.</footer>\n'
         '</body>\n</html>\n'
     )
-    target = job_dir / RESULTS_PAGE_FILENAME
-    temporary = target.with_suffix(".html.tmp")
-    temporary.write_text(page, encoding="utf-8", newline="\n")
-    os.replace(temporary, target)
-    return target
+    _write_job_output(job_dir, RESULTS_PAGE_FILENAME, page)
+    return job_dir / RESULTS_PAGE_FILENAME
