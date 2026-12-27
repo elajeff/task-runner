@@ -15,7 +15,7 @@ from typing import Any
 
 from dotenv import dotenv_values
 
-from runtime.config import Config, app_data_root, env_file_path
+from runtime.config import PROJECT_ROOT, PROVIDER_SETTINGS, Config, app_data_root, env_file_path
 from runtime.documents import (
     DOCUMENT_OUTPUT_LABELS,
     DOCUMENT_STATE_FILENAME,
@@ -29,12 +29,7 @@ from runtime.extraction import IMAGE_EXTENSIONS, SUPPORTED_DOCUMENT_EXTENSIONS, 
 from runtime.generation import output_schema
 from runtime.providers import create_provider
 from runtime.results_view import build_results_page
-from runtime.settings import (
-    PROVIDER_SETTINGS,
-    load_provider_settings,
-    save_provider_settings,
-    save_workspace_path,
-)
+from runtime.settings import load_provider_settings, save_provider_settings, save_workspace_path
 from runtime.storage import TaskStore
 from runtime.tools import ToolRegistry
 
@@ -43,10 +38,7 @@ ENV_PATH = env_file_path()
 
 def _apply_app_icon(root: tk.Tk) -> None:
     """Use the bundled icon for the title bar and Windows taskbar when available."""
-    if getattr(sys, "frozen", False):
-        resource_root = Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent))
-    else:
-        resource_root = Path(__file__).resolve().parent.parent
+    resource_root = Path(sys._MEIPASS) if getattr(sys, "frozen", False) else PROJECT_ROOT
     icon_path = resource_root / "assets" / "task-runner.ico"
     if not icon_path.is_file():
         return
@@ -71,19 +63,15 @@ class RuntimeWindow:
         self.settings_cache: dict[str, dict[str, str | bool]] = {}
         self.default_workspace = (app_data_root() / "workspace").resolve()
         self.document_workspace = self.default_workspace
-        self.current_workspace = self.default_workspace
 
         self._load_settings_cache()
         self.workspace_path_var = tk.StringVar(value=str(self.default_workspace))
         self._build_ui()
         _center_window(self.root)
-        workspace_dir = self.default_workspace
         try:
             config = Config.from_environment()
-            workspace_dir = config.workspace
-            workspace_dir.mkdir(parents=True, exist_ok=True)
-            self.current_workspace = workspace_dir
-            self.workspace_path_var.set(str(workspace_dir))
+            config.workspace.mkdir(parents=True, exist_ok=True)
+            self.workspace_path_var.set(str(config.workspace))
             with TaskStore(config.database) as store:
                 store.recover_interrupted_tasks()
         except Exception as exc:
@@ -107,7 +95,6 @@ class RuntimeWindow:
             os.environ["AGENT_PROVIDER"] = selected
         for provider in PROVIDER_SETTINGS:
             self.settings_cache[provider] = load_provider_settings(ENV_PATH, provider)
-        self.selected_provider = selected
         self.active_provider = selected
 
     def _build_ui(self) -> None:
@@ -200,18 +187,8 @@ class RuntimeWindow:
             ),
             wraplength=355,
         ).grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 5))
-        self.ai_output_vars = {
-            "summary": tk.BooleanVar(value=False),
-            "notes": tk.BooleanVar(value=False),
-            "definitions": tk.BooleanVar(value=False),
-            "questions": tk.BooleanVar(value=False),
-        }
-        ai_options = (
-            ("summary", "Summary"),
-            ("notes", "Detailed notes"),
-            ("definitions", "Key definitions"),
-            ("questions", "Questions & answers"),
-        )
+        ai_options = [(key, label) for key, label in DOCUMENT_OUTPUT_LABELS.items() if key != "verbatim"]
+        self.ai_output_vars = {key: tk.BooleanVar(value=False) for key, _ in ai_options}
         for index, (key, label) in enumerate(ai_options):
             ttk.Checkbutton(ai_frame, text=label, variable=self.ai_output_vars[key]).grid(
                 row=1 + index // 2,
@@ -308,8 +285,7 @@ class RuntimeWindow:
         self.run_button.pack(side="left")
         self.resume_button = ttk.Button(task_buttons, text="Resume selected task", command=self.resume_selected_task)
         self.resume_button.pack(side="left", padx=(8, 0))
-        self.refresh_button = ttk.Button(task_buttons, text="Refresh tasks", command=self.refresh_tasks)
-        self.refresh_button.pack(side="left", padx=(8, 0))
+        ttk.Button(task_buttons, text="Refresh tasks", command=self.refresh_tasks).pack(side="left", padx=(8, 0))
 
         task_area = ttk.Frame(task_tab)
         task_area.pack(fill="both", expand=True)
@@ -349,13 +325,12 @@ class RuntimeWindow:
         settings.columnconfigure(3, weight=1)
 
         ttk.Label(settings, text="Provider").grid(row=0, column=0, sticky="w", padx=(0, 8), pady=4)
-        gui_providers = dict(PROVIDER_SETTINGS)
         self.provider_label_to_key = {
             ("Compatible API (advanced)" if key == "openai_compatible" else entry["label"]): key
-            for key, entry in gui_providers.items()
+            for key, entry in PROVIDER_SETTINGS.items()
         }
         self.provider_key_to_label = {key: label for label, key in self.provider_label_to_key.items()}
-        self.provider_var = tk.StringVar(value=self.provider_key_to_label[self.selected_provider])
+        self.provider_var = tk.StringVar(value=self.provider_key_to_label[self.active_provider])
         self.provider_combo = ttk.Combobox(
             settings,
             textvariable=self.provider_var,
@@ -368,8 +343,7 @@ class RuntimeWindow:
 
         ttk.Label(settings, text="Model").grid(row=0, column=2, sticky="w", padx=(0, 8), pady=4)
         self.model_var = tk.StringVar()
-        self.model_entry = ttk.Entry(settings, textvariable=self.model_var)
-        self.model_entry.grid(row=0, column=3, sticky="ew", pady=4)
+        ttk.Entry(settings, textvariable=self.model_var).grid(row=0, column=3, sticky="ew", pady=4)
 
         self.api_key_label = ttk.Label(settings, text="API key")
         self.api_key_label.grid(row=1, column=0, sticky="w", padx=(0, 8), pady=4)
@@ -427,13 +401,14 @@ class RuntimeWindow:
             messagebox.showerror("Working folder not found", f"The folder does not exist:\n\n{folder}", parent=self.root)
             return
         try:
-            _open_directory(folder)
+            _open_path(folder)
         except OSError as exc:
             messagebox.showerror("Could not open working folder", str(exc), parent=self.root)
 
     def choose_workspace(self) -> None:
         """Let the user point the agent at an existing project folder directly."""
-        initial = self.current_workspace if self.current_workspace.is_dir() else self.default_workspace
+        current = Path(self.workspace_path_var.get())
+        initial = current if current.is_dir() else self.default_workspace
         selected = filedialog.askdirectory(
             parent=self.root,
             title="Choose the folder the agent can work in",
@@ -448,19 +423,17 @@ class RuntimeWindow:
         except Exception as exc:
             messagebox.showerror("Could not save working folder", _friendly_error(exc), parent=self.root)
             return
-        self.current_workspace = workspace
         self.workspace_path_var.set(str(workspace))
         self.status_var.set("Agent working folder updated.")
 
     def use_default_workspace(self) -> None:
-        """Restore the portable workspace located beside task runner's source."""
+        """Go back to the default workspace folder."""
         try:
             save_workspace_path(ENV_PATH, self.default_workspace, app_data_root())
             self.default_workspace.mkdir(parents=True, exist_ok=True)
         except Exception as exc:
             messagebox.showerror("Could not restore default folder", _friendly_error(exc), parent=self.root)
             return
-        self.current_workspace = self.default_workspace
         self.workspace_path_var.set(str(self.default_workspace))
         self.status_var.set("Using task runner's default working folder.")
 
@@ -498,20 +471,13 @@ class RuntimeWindow:
         self._start_document_worker(job_dir)
 
     @staticmethod
-    def _find_latest_document_dir(workspace: Path | None) -> Path | None:
-        if workspace is None:
-            return None
+    def _find_latest_document_dir(workspace: Path) -> Path | None:
         try:
             candidates = [
                 child for child in (workspace / "document_outputs").iterdir()
                 if (child / DOCUMENT_STATE_FILENAME).is_file()
             ]
-        except OSError:
-            return None
-        if not candidates:
-            return None
-        try:
-            return max(candidates, key=lambda folder: folder.stat().st_mtime)
+            return max(candidates, key=lambda folder: folder.stat().st_mtime, default=None)
         except OSError:
             return None
 
@@ -530,7 +496,7 @@ class RuntimeWindow:
             )
             return
         try:
-            _open_directory(folder)
+            _open_path(folder)
         except OSError as exc:
             messagebox.showerror("Could not open results folder", str(exc), parent=self.root)
 
@@ -573,7 +539,7 @@ class RuntimeWindow:
             if choice == "browser":
                 _open_file(preview)
             elif choice == "folder" and self.last_document_dir is not None:
-                _open_directory(self.last_document_dir)
+                _open_path(self.last_document_dir)
         except OSError as exc:
             location = preview if choice == "browser" else self.last_document_dir
             messagebox.showerror(
@@ -599,7 +565,7 @@ class RuntimeWindow:
             )
             return
         try:
-            _open_directory(folder)
+            _open_path(folder)
         except OSError as exc:
             messagebox.showerror("Could not open results directory", str(exc), parent=self.root)
 
@@ -635,7 +601,7 @@ class RuntimeWindow:
         listbox = tk.Listbox(dialog, height=10, exportselection=False)
         listbox.pack(fill="both", expand=True, padx=12, pady=(0, 8))
         for job in jobs:
-            labels = ", ".join(DOCUMENT_OUTPUT_LABELS.get(key, key) for key in job.get("selected", []))
+            labels = ", ".join(DOCUMENT_OUTPUT_LABELS.get(key, key) for key in job["selected"])
             last = job.get("last_completed_step") or "No completed step saved"
             stage = job.get("stage", "unknown stage")
             current = job.get("current_section")
@@ -657,13 +623,13 @@ class RuntimeWindow:
                 messagebox.showwarning("Select a job", "Select a job to resume first.", parent=dialog)
                 return
             job = jobs[selection[0]]
-            has_ai_outputs = any(key != "verbatim" for key in job.get("selected", []))
+            has_ai_outputs = any(key != "verbatim" for key in job["selected"])
             if has_ai_outputs and not self.save_settings(quiet=True):
                 return
             self.document_path_var.set(job["source"])
             self.ocr_var.set(bool(job.get("use_ocr")))
             for key, variable in self.ai_output_vars.items():
-                variable.set(key in job.get("selected", []))
+                variable.set(key in job["selected"])
             dialog.destroy()
             self._start_document_worker(Path(job["job_dir"]))
 
@@ -686,10 +652,9 @@ class RuntimeWindow:
 
         def work() -> None:
             try:
-                current = load_document_job(job_dir)
-                ai_selected = any(key != "verbatim" for key in current.get("selected", []))
+                ai_selected = any(key != "verbatim" for key in saved["selected"])
                 provider = create_provider(Config.from_environment()) if ai_selected else None
-                schema = output_schema(current["selected"])
+                schema = output_schema(saved["selected"])
                 result_dir = process_document_job(
                     job_dir,
                     (lambda prompt: provider.generate_json(prompt, schema)) if provider is not None else None,
@@ -702,18 +667,14 @@ class RuntimeWindow:
         threading.Thread(target=work, daemon=True, name="document-processing").start()
 
     def _selected_provider(self) -> str:
-        label = self.provider_var.get()
-        try:
-            return self.provider_label_to_key[label]
-        except KeyError as exc:
-            raise ValueError(f"Unknown provider selection: {label}") from exc
+        return self.provider_label_to_key[self.provider_var.get()]
 
     def _populate_provider_form(self, provider: str) -> None:
-        settings = self.settings_cache.get(provider) or load_provider_settings(ENV_PATH, provider)
-        self.model_var.set(str(settings.get("model", "")))
-        self.api_key_var.set(str(settings.get("api_key", "")))
-        self.base_url_var.set(str(settings.get("base_url", "")))
-        self.json_mode_var.set(bool(settings.get("json_mode", True)))
+        settings = self.settings_cache[provider]
+        self.model_var.set(settings["model"])
+        self.api_key_var.set(settings["api_key"])
+        self.base_url_var.set(settings["base_url"])
+        self.json_mode_var.set(settings["json_mode"])
 
     def _on_provider_changed(self, _event: object = None) -> None:
         # Tk updates the combobox variable before emitting this event, so cache the
@@ -724,10 +685,8 @@ class RuntimeWindow:
         self.active_provider = provider
         self._show_provider_fields()
 
-    def _cache_current_form(self, provider: str | None = None) -> None:
-        provider = provider or self.active_provider
+    def _cache_current_form(self, provider: str) -> None:
         self.settings_cache[provider] = {
-            "provider": provider,
             "model": self.model_var.get().strip(),
             "api_key": self.api_key_var.get(),
             "base_url": self.base_url_var.get().strip(),
@@ -762,9 +721,6 @@ class RuntimeWindow:
             self.json_mode_check.grid_remove()
 
         hints = {
-            "gemini": "",
-            "openai": "",
-            "anthropic": "",
             "ollama": "Ollama runs on this computer. Start Ollama and install the selected model first.",
             "openai_compatible": (
                 "For a compatible server such as LM Studio. Hosted services may charge for requests."
@@ -891,13 +847,11 @@ class RuntimeWindow:
                     current_id = task_id
                     if description is not None:
                         current_id = runtime.create_task(description)
-                    if not current_id:
-                        raise ValueError("No task was selected.")
                     self.events.put(("task_started", current_id))
                     result = runtime.run(current_id, retry_uncertain=retry_uncertain)
                     self.events.put(("task_finished", result))
             except Exception as exc:
-                self.events.put(("task_failed", {"task_id": task_id, "error": _friendly_error(exc)}))
+                self.events.put(("task_failed", _friendly_error(exc)))
 
         threading.Thread(target=work, daemon=True, name="agent-task").start()
 
@@ -923,7 +877,6 @@ class RuntimeWindow:
         if selected_id and self.task_tree.exists(selected_id):
             self.task_tree.selection_set(selected_id)
             self.task_tree.focus(selected_id)
-            self._display_task_details(selected_id)
 
     def _on_task_selected(self, _event: object = None) -> None:
         selection = self.task_tree.selection()
@@ -993,18 +946,12 @@ class RuntimeWindow:
         self.busy = busy
         self.status_var.set(message)
         state = "disabled" if busy else "normal"
-        self.run_button.configure(state=state)
-        self.resume_button.configure(state=state)
-        self.save_button.configure(state=state)
-        self.open_workspace_button.configure(state=state)
-        self.choose_workspace_button.configure(state=state)
-        self.default_workspace_button.configure(state=state)
-        self.local_button.configure(state=state)
-        self.ai_button.configure(state=state)
-        self.resume_document_button.configure(state=state)
-        self.open_results_button.configure(state=state)
-        self.view_results_button.configure(state=state)
-        self.browse_results_button.configure(state=state)
+        for button in (
+            self.run_button, self.resume_button, self.save_button, self.open_workspace_button,
+            self.choose_workspace_button, self.default_workspace_button, self.local_button, self.ai_button,
+            self.resume_document_button, self.open_results_button, self.view_results_button, self.browse_results_button,
+        ):
+            button.configure(state=state)
 
     def _poll_events(self) -> None:
         try:
@@ -1061,9 +1008,8 @@ class RuntimeWindow:
                 elif event == "task_failed":
                     self._set_busy(False, "Task failed.")
                     self.refresh_tasks()
-                    error = payload.get("error", "Unknown error")
-                    self._show_status(f"Task error: {error}")
-                    messagebox.showerror("Task failed", error, parent=self.root)
+                    self._show_status(f"Task error: {payload}")
+                    messagebox.showerror("Task failed", payload, parent=self.root)
         except queue.Empty:
             pass
         self.root.after(150, self._poll_events)
@@ -1137,16 +1083,11 @@ def _open_file(path: Path) -> None:
     path = Path(path).resolve()
     if not path.is_file():
         raise FileNotFoundError(f"The result file does not exist: {path}")
-    if os.name == "nt":
-        os.startfile(str(path))  # type: ignore[attr-defined]
-    elif sys.platform == "darwin":
-        subprocess.Popen(["open", str(path)])
-    else:
-        subprocess.Popen(["xdg-open", str(path)])
+    _open_path(path)
 
 
-def _open_directory(path: Path) -> None:
-    """Open a directory with the user's normal file manager."""
+def _open_path(path: Path) -> None:
+    """Open a folder or file with its default application."""
     if os.name == "nt":
         os.startfile(str(path))  # type: ignore[attr-defined]
     elif sys.platform == "darwin":

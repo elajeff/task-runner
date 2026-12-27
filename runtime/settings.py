@@ -29,7 +29,6 @@ def load_provider_settings(env_path: Path, provider: str) -> dict[str, str | boo
     key_name = metadata["api_key_key"]
     json_key = metadata["json_mode_key"]
     return {
-        "provider": provider,
         "model": get(metadata["model_key"], metadata["model_default"]),
         # Only the saved key, so a key set in Windows is never copied into .env.
         "api_key": str(values.get(key_name) or "") if key_name else "",
