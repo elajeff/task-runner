@@ -856,8 +856,7 @@ class RuntimeWindow:
         decision = {"approved": False}
         response_event = threading.Event()
         self.events.put(("overwrite_approval_requested", (relative_path, response_event, decision)))
-        if not response_event.wait(timeout=300):
-            return False
+        response_event.wait()
         return bool(decision["approved"])
 
     def _start_task_worker(
