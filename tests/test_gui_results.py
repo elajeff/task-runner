@@ -18,7 +18,7 @@ def test_open_latest_results_explains_how_to_create_first_result(tmp_path: Path,
     notices = []
     opened = []
     monkeypatch.setattr(gui.messagebox, "showinfo", lambda title, message, **_kwargs: notices.append((title, message)))
-    monkeypatch.setattr(gui, "_open_directory", lambda path: opened.append(path))
+    monkeypatch.setattr(gui, "_open_path", lambda path: opened.append(path))
 
     window.open_latest_results()
 
@@ -33,7 +33,7 @@ def test_open_latest_results_opens_exact_run_folder(tmp_path: Path, monkeypatch)
     (run_folder / ".task-runner-document.json").write_text("{}", encoding="utf-8")
     window.last_document_dir = run_folder
     opened = []
-    monkeypatch.setattr(gui, "_open_directory", lambda path: opened.append(path))
+    monkeypatch.setattr(gui, "_open_path", lambda path: opened.append(path))
 
     window.open_latest_results()
 
@@ -47,7 +47,7 @@ def test_browse_all_results_opens_parent_folder(tmp_path: Path, monkeypatch):
     run_folder.mkdir(parents=True)
     (run_folder / ".task-runner-document.json").write_text("{}", encoding="utf-8")
     opened = []
-    monkeypatch.setattr(gui, "_open_directory", lambda path: opened.append(path))
+    monkeypatch.setattr(gui, "_open_path", lambda path: opened.append(path))
 
     window.browse_all_results()
 
@@ -58,7 +58,7 @@ def test_browse_all_results_explains_how_to_create_first_result(tmp_path: Path, 
     window = _window(tmp_path)
     notices = []
     monkeypatch.setattr(gui.messagebox, "showinfo", lambda title, message, **_kwargs: notices.append((title, message)))
-    monkeypatch.setattr(gui, "_open_directory", lambda _path: (_ for _ in ()).throw(AssertionError("nothing to open")))
+    monkeypatch.setattr(gui, "_open_path", lambda _path: (_ for _ in ()).throw(AssertionError("nothing to open")))
 
     window.browse_all_results()
 
@@ -120,7 +120,7 @@ def test_results_ready_prompt_opens_selected_destination(
     monkeypatch.setattr(gui, "_ask_results_destination", lambda _parent: choice)
     opened = []
     monkeypatch.setattr(gui, "_open_file", lambda path: opened.append(("browser", path)))
-    monkeypatch.setattr(gui, "_open_directory", lambda path: opened.append(("folder", path)))
+    monkeypatch.setattr(gui, "_open_path", lambda path: opened.append(("folder", path)))
 
     window._choose_results_destination(run_folder / "results.html")
 
