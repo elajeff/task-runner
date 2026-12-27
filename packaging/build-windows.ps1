@@ -80,7 +80,7 @@ try {
     Write-Host "App folder: $AppPath"
     Write-Host "Executable: $ExePath"
     Write-Host "Release ZIP: $ZipPath"
-    Write-Host "This local build is unsigned. Use the approved CI signing process for a signed public release."
+    Write-Host "This build is unsigned."
     $BuildSucceeded = $true
 }
 catch {
