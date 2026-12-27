@@ -47,16 +47,15 @@ def extract_document(path: Path, *, use_ocr: bool = False) -> ExtractedDocument:
         raise ValueError("The document is larger than the 20 MB processing limit.")
     suffix = path.suffix.lower()
     warnings: list[str] = []
+    ocr_used = False
     if suffix in {".txt", ".md"}:
         pages = [(1, _read_text_document(path))]
-        ocr_used = False
     elif suffix == ".pdf":
         if use_ocr:
             pages, ocr_used = _indra_extract(path)
         else:
             pages, table_warnings = _pdfplumber_extract_pdf(path)
             warnings.extend(table_warnings)
-            ocr_used = False
             pages_missing_text = [number for number, text in pages if not text.strip()]
             if pages_missing_text and not any(text.strip() for _, text in pages):
                 raise ValueError(
@@ -73,14 +72,11 @@ def extract_document(path: Path, *, use_ocr: bool = False) -> ExtractedDocument:
     elif suffix == ".docx":
         pages, document_warnings = _docx_extract(path)
         warnings.extend(document_warnings)
-        ocr_used = False
     elif suffix in {".csv", ".tsv"}:
         pages = [(1, _delimited_text_to_markdown(path))]
-        ocr_used = False
     elif suffix == ".xlsx":
         pages, document_warnings = _xlsx_extract(path)
         warnings.extend(document_warnings)
-        ocr_used = False
     elif suffix in IMAGE_EXTENSIONS:
         if not use_ocr:
             raise ValueError("This is an image. Turn on 'Use OCR for scanned PDFs and images' to extract its text.")
@@ -217,9 +213,7 @@ def _rows_to_markdown(rows: Iterable[Iterable[object]]) -> str:
     normalized = [row for row in normalized if any(cell for cell in row)]
     if not normalized:
         return ""
-    column_count = max((len(row) for row in normalized), default=0)
-    if column_count < 1:
-        return ""
+    column_count = max(len(row) for row in normalized)
     normalized = [row + [""] * (column_count - len(row)) for row in normalized]
     lines = [
         "| " + " | ".join(normalized[0]) + " |",
@@ -227,10 +221,6 @@ def _rows_to_markdown(rows: Iterable[Iterable[object]]) -> str:
     ]
     lines.extend("| " + " | ".join(row) + " |" for row in normalized[1:])
     return "\n".join(lines)
-
-
-def _table_as_markdown(table: object) -> str:
-    return _rows_to_markdown(table.extract())
 
 
 def _word_list_marker(paragraph: object) -> str:
@@ -388,7 +378,7 @@ def _docx_extract(path: Path) -> tuple[list[tuple[int, str]], list[str]]:
         body, merged_cells_found = _word_blocks_to_markdown(document)
         headers, footers = _word_headers_and_footers(document)
         parts = headers + body + footers
-        if getattr(document, "inline_shapes", []):
+        if document.inline_shapes:
             warnings.append(
                 "This Word document contains embedded images or visual objects. Their text was not extracted; "
                 "save important images separately and use OCR on them."
@@ -410,8 +400,6 @@ def _docx_extract(path: Path) -> tuple[list[tuple[int, str]], list[str]]:
 def _delimited_text_to_markdown(path: Path) -> str:
     """Convert CSV/TSV rows into a Markdown table while retaining every cell."""
     text = _read_text_document(path)
-    if not text.strip():
-        raise ValueError("The selected CSV/TSV file is empty.")
     if path.suffix.lower() == ".tsv":
         delimiter = "\t"
     else:
@@ -529,7 +517,7 @@ def _page_text_with_tables(page: object, tables: list[object]) -> str:
         if band and band.strip():
             parts.append(band.strip())
         for table in sorted(group, key=lambda item: float(item.bbox[0])):
-            markdown = _table_as_markdown(table)
+            markdown = _rows_to_markdown(table.extract())
             if markdown:
                 parts.append(markdown)
         cursor_y = max(cursor_y, bottom)
