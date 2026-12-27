@@ -42,8 +42,9 @@ footer { color: #687282; font-size: .9rem; margin-top: 28px; }
 
 
 _TABLE_TAGS = r"table|thead|tbody|tfoot|tr|th|td|caption|colgroup|col"
+# The tag after <table> tells a real table from text that only mentions one.
 _TABLE_MARKUP_RE = re.compile(
-    r"<table\b.*?(?:</table\s*>|$)", re.IGNORECASE | re.DOTALL
+    rf"<table\b[^>]*>\s*<(?:{_TABLE_TAGS})\b.*?</table\s*>", re.IGNORECASE | re.DOTALL
 )
 _ENCODED_TABLE_RE = re.compile(r"&lt;\s*/?\s*table\b", re.IGNORECASE)
 _ESCAPED_TABLE_TAG_RE = re.compile(
@@ -134,7 +135,7 @@ def _normalize_editor_tables(content: str) -> str:
     for match in matches:
         chunks.append(content[cursor:match.start()])
         markdown_table = _html_table_to_markdown(match.group(0))
-        chunks.append(markdown_table if markdown_table else escape(match.group(0)))
+        chunks.append(markdown_table or match.group(0))
         cursor = match.end()
     chunks.append(content[cursor:])
     return "\n".join(part for part in chunks if part is not None)

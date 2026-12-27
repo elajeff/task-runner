@@ -70,6 +70,16 @@ def test_results_preview_converts_entity_encoded_table_and_keeps_it_safe(tmp_pat
     assert "<script>" not in rendered
 
 
+def test_text_that_mentions_a_table_tag_is_shown_as_written():
+    from runtime.results_view import _render_markdown
+
+    html = _render_markdown("The <table> tag & its rows.\n\nMore text.\n\n<table><tr><td>Alpha</td></tr></table>")
+
+    assert "<p>The &lt;table&gt; tag &amp; its rows.</p>" in html
+    assert "More text." in html
+    assert "<th>Alpha</th>" in html
+
+
 def test_line_breaks_in_table_cells_are_shown_as_line_breaks():
     from runtime.results_view import _render_markdown
 
