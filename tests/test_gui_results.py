@@ -132,6 +132,19 @@ def test_results_ready_prompt_opens_selected_destination(
         assert opened == [("folder", run_folder)]
 
 
+def test_overwrite_approval_waits_until_the_user_answers(tmp_path: Path, monkeypatch):
+    class SlowAnswer:
+        def wait(self, timeout=None):
+            return timeout is None  # The answer comes after any time limit.
+
+    monkeypatch.setattr(gui.threading, "Event", SlowAnswer)
+    window = _window(tmp_path)
+    window.events = gui.queue.Queue()
+    monkeypatch.setattr(window.events, "put", lambda event: event[1][2].update(approved=True))
+
+    assert window._request_overwrite_approval("notes.txt") is True
+
+
 def test_apply_app_icon_uses_bundled_icon_when_available(tmp_path: Path, monkeypatch):
     icon_folder = tmp_path / "assets"
     icon_folder.mkdir()
