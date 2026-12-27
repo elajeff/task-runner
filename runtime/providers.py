@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 from typing import Any, Protocol
-from urllib.error import HTTPError, URLError
+from urllib.error import HTTPError
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
@@ -110,7 +110,7 @@ class OllamaProvider:
         except HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")[:500]
             raise RuntimeError(f"Ollama returned HTTP {exc.code}: {detail}") from exc
-        except (URLError, TimeoutError, OSError) as exc:
+        except OSError as exc:
             raise RuntimeError(
                 "Could not reach Ollama. Check that it is running, the URL is correct, "
                 "and the selected model is installed."
@@ -155,13 +155,7 @@ class OpenAIProvider:
             )
         except Exception as exc:
             raise RuntimeError(f"OpenAI request failed: {_safe_error_text(exc, self._api_key)}") from exc
-        try:
-            content = response.choices[0].message.content
-        except (AttributeError, IndexError, TypeError) as exc:
-            raise RuntimeError("OpenAI returned an unexpected response shape.") from exc
-        if getattr(response.choices[0], "finish_reason", None) == "length":
-            raise _cut_off_error("OpenAI")
-        return _require_text(content, "OpenAI")
+        return _chat_reply(response, "OpenAI")
 
 
 class AnthropicProvider:
@@ -199,7 +193,6 @@ class AnthropicProvider:
             block.text
             for block in getattr(response, "content", [])
             if getattr(block, "type", None) == "text"
-            and isinstance(getattr(block, "text", None), str)
         ]
         return _require_text("\n".join(text_blocks), "Anthropic")
 
@@ -257,15 +250,7 @@ class OpenAICompatibleProvider:
                 "OpenAI-compatible provider request failed: "
                 f"{_safe_error_text(exc, self._api_key)}"
             ) from exc
-        try:
-            content = response.choices[0].message.content
-        except (AttributeError, IndexError, TypeError) as exc:
-            raise RuntimeError(
-                "The OpenAI-compatible provider returned an unexpected response shape."
-            ) from exc
-        if getattr(response.choices[0], "finish_reason", None) == "length":
-            raise _cut_off_error("OpenAI-compatible provider")
-        return _require_text(content, "OpenAI-compatible provider")
+        return _chat_reply(response, "OpenAI-compatible provider")
 
 
 def create_provider(config: Any) -> ModelProvider:
@@ -281,7 +266,7 @@ def create_provider(config: Any) -> ModelProvider:
     if config.provider == "openai_compatible":
         return OpenAICompatibleProvider(
             config.api_key,
-            config.base_url or "",
+            config.base_url,
             config.model,
             json_mode=config.json_mode,
         )
@@ -303,6 +288,16 @@ def _cut_off_error(provider_name: str) -> RuntimeError:
         f"The {provider_name} reply was cut off at the output limit. "
         "Start again with fewer outputs or a smaller task."
     )
+
+
+def _chat_reply(response: Any, provider_name: str) -> str:
+    try:
+        content = response.choices[0].message.content
+    except (AttributeError, IndexError, TypeError) as exc:
+        raise RuntimeError(f"{provider_name} returned an unexpected response shape.") from exc
+    if getattr(response.choices[0], "finish_reason", None) == "length":
+        raise _cut_off_error(provider_name)
+    return _require_text(content, provider_name)
 
 
 def _require_text(value: object, provider_name: str) -> str:

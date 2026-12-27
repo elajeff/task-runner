@@ -55,13 +55,15 @@ def main() -> int:
             if args.command == "list":
                 print(json.dumps(store.list_tasks(), indent=2, ensure_ascii=False))
                 return 0
-            if args.command == "status":
+            task = None
+            if args.command in {"status", "resume"}:
                 task = store.get_task(args.task_id)
                 if not task:
                     print(f"Task not found: {args.task_id}", file=sys.stderr)
                     return 1
+            if args.command == "status":
                 total_steps = store.step_count(args.task_id)
-                steps = store.get_steps(args.task_id, limit=100) if total_steps else []
+                steps = store.get_steps(args.task_id, limit=100)
                 details = {"task": task, "steps": steps}
                 omitted_steps = total_steps - len(steps)
                 if omitted_steps:
@@ -70,15 +72,10 @@ def main() -> int:
                 return 0
 
             workspace = config.workspace
-            if args.command == "resume":
-                task = store.get_task(args.task_id)
-                if not task:
-                    print(f"Task not found: {args.task_id}", file=sys.stderr)
-                    return 1
-                if task.get("workspace_path"):
-                    workspace = Path(task["workspace_path"])
-                    if not workspace.is_dir():
-                        raise RuntimeError(f"Saved workspace does not exist: {workspace}")
+            if task and task["workspace_path"]:
+                workspace = Path(task["workspace_path"])
+                if not workspace.is_dir():
+                    raise RuntimeError(f"Saved workspace does not exist: {workspace}")
 
             model = create_provider(config)
             runtime = AgentRuntime(

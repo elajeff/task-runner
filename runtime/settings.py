@@ -12,9 +12,6 @@ from runtime.config import PROVIDER_SETTINGS
 
 def load_provider_settings(env_path: Path, provider: str) -> dict[str, str | bool]:
     """Load one provider's settings from .env, using sensible local defaults."""
-    if provider not in PROVIDER_SETTINGS:
-        raise ValueError(f"Unsupported provider: {provider}")
-
     metadata = PROVIDER_SETTINGS[provider]
     values = dotenv_values(env_path) if env_path.exists() else {}
 
@@ -46,8 +43,6 @@ def save_provider_settings(
     Credentials are stored in the local .env file, outside a packaged app's
     executable directory. Source installs keep that file in the project folder.
     """
-    if provider not in PROVIDER_SETTINGS:
-        raise ValueError(f"Unsupported provider: {provider}")
     env_path.parent.mkdir(parents=True, exist_ok=True)
     metadata = PROVIDER_SETTINGS[provider]
     values_to_save: dict[str, str] = {"AGENT_PROVIDER": provider}
@@ -72,7 +67,6 @@ def save_provider_settings(
 
 def save_workspace_path(env_path: Path, workspace: Path, data_root: Path) -> None:
     """Save the agent's working folder relative to its default data directory."""
-    env_path = Path(env_path)
     data_root = Path(data_root).expanduser().resolve()
     workspace = Path(workspace).expanduser().resolve()
     default_workspace = (data_root / "workspace").resolve()

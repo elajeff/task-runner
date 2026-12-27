@@ -47,7 +47,7 @@ _NON_TEXT_SUFFIXES = {
     ".mp3", ".wav", ".m4a", ".mp4", ".mov", ".avi", ".mkv",
     ".zip", ".7z", ".rar", ".gz", ".tar", ".exe", ".dll", ".msi", ".db", ".sqlite",
 }
-_EXCLUDED_DIRECTORIES = {".git", ".venv", "venv", "__pycache__", "node_modules"}
+_EXCLUDED_DIRECTORIES = {"venv", "__pycache__", "node_modules"}
 
 
 class ToolError(ValueError):
@@ -92,8 +92,6 @@ class ToolRegistry:
     def _check_arguments(
         self, arguments: dict[str, Any], required: set[str], optional: frozenset[str] = frozenset()
     ) -> None:
-        if any(not isinstance(key, str) for key in arguments):
-            raise ToolError("Tool argument names must be strings.")
         missing = required - arguments.keys()
         extra = arguments.keys() - required - optional
         if missing:
@@ -130,8 +128,8 @@ class ToolRegistry:
         windows_relative = PureWindowsPath(value)
         if relative.is_absolute() or windows_relative.is_absolute() or windows_relative.drive:
             raise ToolError("Only workspace-relative paths are allowed.")
-        if any(part in {".", ".."} for part in relative.parts):
-            raise ToolError("Use a normalized path inside the workspace; '.' and '..' are not allowed.")
+        if ".." in relative.parts:
+            raise ToolError("Use a normalized path inside the workspace; '..' is not allowed.")
         if any(self._blocked_component(part) for part in relative.parts):
             raise ToolError("Hidden or credential-like paths are not available to agent tools.")
 

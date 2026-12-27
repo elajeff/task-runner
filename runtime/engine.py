@@ -15,7 +15,6 @@ from runtime.tools import ToolError, ToolRegistry
 
 MAX_MODEL_RESPONSE_CHARS = 100_000
 MAX_FINISH_RESPONSE_CHARS = 8_000
-MAX_ACTION_ARGUMENTS_CHARS = 120_000
 MAX_PROMPT_CHARS = 60_000
 MAX_HISTORY_ENTRIES = 12
 MAX_HISTORY_RESULT_CHARS = 8_000
@@ -69,8 +68,6 @@ class AgentRuntime:
         self.max_steps = max_steps
 
     def create_task(self, description: str) -> str:
-        if not isinstance(description, str):
-            raise ValueError("Task description must be text.")
         description = description.strip()
         if not description:
             raise ValueError("Task description cannot be empty.")
@@ -81,16 +78,11 @@ class AgentRuntime:
     def run(self, task_id: str, *, retry_uncertain: bool = False) -> dict[str, Any]:
         if not isinstance(task_id, str) or not re.fullmatch(r"[0-9a-f]{12}", task_id):
             raise ValueError("Task ID must be the 12-character identifier printed by the runtime.")
-        task = self.store.get_task(task_id)
-        if task is None:
-            raise ValueError(f"Task not found: {task_id}")
-        if task["status"] == "completed":
-            return task
 
         # A short OS-backed lock prevents the GUI and CLI (or two CLI instances)
         # from executing the same task at the same time. It is released on errors
         # and process exit, so a crashed task can still be resumed.
-        lock_dir = Path(self.store.database).expanduser().resolve().parent / ".runtime-locks"
+        lock_dir = self.store.database.parent / ".runtime-locks"
         lock_dir.mkdir(parents=True, exist_ok=True)
         lock = FileLock(str(lock_dir / f"{task_id}.lock"), timeout=0)
         try:
@@ -108,17 +100,13 @@ class AgentRuntime:
             raise ValueError(f"Task not found: {task_id}")
         if task["status"] == "completed":
             return task
-        if task["status"] not in {"running", "paused", "failed"}:
-            raise ValueError(f"Task cannot be resumed from status {task['status']}.")
         saved_workspace = task.get("workspace_path")
         if saved_workspace and Path(saved_workspace).expanduser().resolve() != self.tools.workspace:
             raise ValueError("Task workspace differs from its saved folder. Resume using the original workspace.")
 
         self.store.set_task_status(task_id, "running")
         try:
-            # If the process stopped during a tool call, replay that saved call first.
-            # The current registry contains only bounded workspace file operations;
-            # overwriting an existing file is approved separately by the user.
+            # A saved call with no recorded outcome runs again only with retry_uncertain.
             steps_this_run = 0
             unfinished = self.store.get_running_step(task_id) or self.store.get_uncertain_step(task_id)
             if unfinished and unfinished["status"] == "running":
@@ -134,11 +122,12 @@ class AgentRuntime:
                     )
                     return self.store.get_task(task_id)
                 self.store.retry_uncertain_step(unfinished["id"])
-                self._execute_saved_step({**unfinished, "status": "running"})
+                self._execute_step(
+                    unfinished["id"], unfinished["tool_name"], json.loads(unfinished["arguments_json"])
+                )
                 steps_this_run += 1
 
             while steps_this_run < self.max_steps:
-                task = self.store.get_task(task_id)
                 history = self.store.history(task_id, limit=MAX_HISTORY_ENTRIES)
                 prompt = self._build_prompt(
                     task["description"],
@@ -179,11 +168,6 @@ class AgentRuntime:
             raise
         return self.store.get_task(task_id)
 
-    def _execute_saved_step(self, step: dict[str, Any]) -> None:
-        self._execute_step(
-            step["id"], step["tool_name"], json.loads(step["arguments_json"])
-        )
-
     def _execute_step(self, step_id: int, tool: str, arguments: dict[str, Any]) -> None:
         try:
             result = self.tools.execute(tool, arguments)
@@ -201,7 +185,7 @@ class AgentRuntime:
         task: str,
         history: list[dict[str, Any]],
         *,
-        total_history_count: int | None = None,
+        total_history_count: int,
     ) -> str:
         # Bound accumulated history so a long task cannot grow every request without
         # limit. Full records remain in SQLite; only the model context is shortened.
@@ -211,8 +195,7 @@ class AgentRuntime:
             item["arguments"] = {name: _shorten(value) for name, value in original["arguments"].items()}
             limited_history.append(item)
 
-        total_entries = len(history) if total_history_count is None else max(len(history), total_history_count)
-        omitted = max(0, total_entries - len(limited_history))
+        omitted = total_history_count - len(limited_history)
 
         def render(entries: list[dict[str, Any]], omitted_count: int) -> str:
             history_text = json.dumps(entries, ensure_ascii=False)
@@ -236,20 +219,12 @@ class AgentRuntime:
             limited_history.pop(0)
             omitted += 1
             prompt = render(limited_history, omitted)
-        if len(prompt) > MAX_PROMPT_CHARS:
-            # The task itself is already bounded by create_task; this fallback makes
-            # prompt construction safe if tool descriptions are expanded in the future.
-            raise ValueError("The task prompt exceeds the runtime's context limit.")
         return prompt
 
     @staticmethod
     def _parse_action(raw: str) -> dict[str, Any]:
-        if not isinstance(raw, str):
-            raise ValueError("The model response must be text.")
         if len(raw) > MAX_MODEL_RESPONSE_CHARS:
             raise ValueError("The model response is too large to process safely.")
-        if not raw.strip():
-            raise ValueError("The model returned an empty response.")
         try:
             action = json.loads(raw)
         except json.JSONDecodeError as exc:
@@ -280,7 +255,5 @@ class AgentRuntime:
                 raise ValueError("Tool arguments must be a JSON object, {} if there are none.")
             if set(action) != {"action", "tool", "arguments"}:
                 raise ValueError("A tool action contains unexpected fields.")
-            if len(json.dumps(arguments, ensure_ascii=False)) > MAX_ACTION_ARGUMENTS_CHARS:
-                raise ValueError("Tool arguments are too large to process safely.")
             return {"action": "tool", "tool": tool, "arguments": arguments}
         raise ValueError("The model action must be 'tool' or 'finish'.")

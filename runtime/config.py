@@ -85,15 +85,11 @@ class Config:
     @classmethod
     def from_environment(cls) -> "Config":
         data_root = app_data_root()
-        stored = dotenv_values(data_root / ".env")
+        stored = dotenv_values(env_file_path())
         # API keys stay out of os.environ, so one removed from .env doesn't linger.
         for name, value in stored.items():
             if value is not None and not name.endswith("_API_KEY"):
                 os.environ.setdefault(name, value)
-
-        def read_api_key(name: str) -> str | None:
-            # A key typed in the app is used before one set in Windows.
-            return stored.get(name) or os.getenv(name)
 
         provider = os.getenv("AGENT_PROVIDER", "gemini").strip().lower()
         settings = PROVIDER_SETTINGS.get(provider)
@@ -103,7 +99,8 @@ class Config:
             )
         model = os.getenv(settings["model_key"], settings["model_default"]).strip()
         key_name = settings["api_key_key"]
-        api_key = (read_api_key(key_name) or None) if key_name else None
+        # A key typed in the app is used before one set in Windows.
+        api_key = (stored.get(key_name) or os.getenv(key_name) or None) if key_name else None
         url_name = settings["base_url_key"]
         base_url = os.getenv(url_name, settings["base_url_default"]).strip() if url_name else None
         json_name = settings["json_mode_key"]
@@ -143,7 +140,4 @@ def _read_bool(name: str, default: bool) -> bool:
 
 
 def _project_path(value: str, root: Path | None = None) -> Path:
-    path = Path(value).expanduser()
-    if not path.is_absolute():
-        path = (root or app_data_root()) / path
-    return path.resolve()
+    return ((root or app_data_root()) / Path(value).expanduser()).resolve()
