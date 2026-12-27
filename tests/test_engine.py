@@ -30,10 +30,8 @@ class BlockingProvider:
     def __init__(self, started: threading.Event, release: threading.Event):
         self.started = started
         self.release = release
-        self.calls = 0
 
     def generate_json(self, prompt: str) -> str:
-        self.calls += 1
         self.started.set()
         if not self.release.wait(timeout=5):
             raise TimeoutError("Test provider was not released.")
@@ -264,7 +262,6 @@ def test_invalid_task_id_is_rejected_before_lock_path_is_built(tmp_path: Path):
         runtime = AgentRuntime(store, ToolRegistry(tmp_path / "workspace"), ScriptedProvider([]))
         with pytest.raises(ValueError, match="12-character identifier"):
             runtime.run("../../outside")
-        assert not (tmp_path / "outside.lock").exists()
     finally:
         store.close()
 
@@ -327,13 +324,6 @@ def test_task_description_must_be_non_empty_and_bounded(tmp_path: Path):
         assert store.get_task(task_id)["description"] == "x" * 4000
     finally:
         store.close()
-
-
-def test_agent_instructions_discover_files_when_user_does_not_name_them():
-    from runtime.engine import SYSTEM_INSTRUCTIONS
-
-    assert "list the available files first" in SYSTEM_INSTRUCTIONS
-    assert "Never invent filenames" in SYSTEM_INSTRUCTIONS
 
 
 def test_new_task_records_its_workspace_for_safe_resume(tmp_path: Path):

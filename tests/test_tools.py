@@ -118,10 +118,10 @@ def test_read_and_write_size_limits(tmp_path: Path):
     assert not (workspace / "new.txt").exists()
 
 
-def test_invalid_utf8_is_rejected(tmp_path: Path):
+def test_binary_file_is_rejected(tmp_path: Path):
     workspace = tmp_path / "workspace"
     workspace.mkdir()
-    (workspace / "binary.txt").write_bytes(b"\xff\xfe\xff")
+    (workspace / "binary.txt").write_bytes(b"text\x00more")
     with pytest.raises(ToolError, match="supported encoding"):
         ToolRegistry(workspace).execute("read_text_file", {"path": "binary.txt"})
 
